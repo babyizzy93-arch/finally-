@@ -1,0 +1,908 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>券商研报图表工作室</title>
+<script>
+(function(){
+  var scripts=[
+    "https://cdn.bootcdn.net/ajax/libs/react/18.2.0/umd/react.production.min.js",
+    "https://cdn.bootcdn.net/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js",
+    "https://cdn.bootcdn.net/ajax/libs/Chart.js/4.4.1/chart.umd.min.js",
+    "https://cdn.bootcdn.net/ajax/libs/xlsx/0.18.5/xlsx.full.min.js",
+    "https://cdn.bootcdn.net/ajax/libs/babel-standalone/7.26.0/babel.min.js"
+  ];
+  function loadNext(i){
+    if(i>=scripts.length){
+      window.__depsReady=true;
+      try{if(window.Babel&&!window.__babelTransformed){window.__babelTransformed=true;window.Babel.transformScriptTags();}else if(window.__appStart){window.__appStart();}}
+      catch(e){var el=document.getElementById("loading");if(el)el.innerHTML="<p style='color:red;padding:20px'>❌ 启动失败："+String(e&&e.message||e)+"</p>";}
+      return;
+    }
+    var s=document.createElement("script");s.src=scripts[i];
+    s.onload=function(){loadNext(i+1);};
+    s.onerror=function(){
+      var fb={0:"https://unpkg.com/react@18/umd/react.production.min.js",1:"https://unpkg.com/react-dom@18/umd/react-dom.production.min.js",2:"https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js",3:"https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js",4:"https://unpkg.com/@babel/standalone@7.26.0/babel.min.js"};
+      if(fb[i]){var s2=document.createElement("script");s2.src=fb[i];s2.onload=function(){loadNext(i+1);};s2.onerror=function(){document.getElementById("loading").innerHTML="<p style='color:red;padding:20px'>❌ 依赖加载失败，请检查网络。</p>";};document.head.appendChild(s2);}
+    };
+    document.head.appendChild(s);
+  }
+  loadNext(0);
+})();
+</script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Arial,sans-serif;background:#f9fafb;min-height:100vh}
+input[type=range]{-webkit-appearance:none;appearance:none;height:4px;background:#e5e7eb;border-radius:4px;outline:none;cursor:pointer}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:#fff;border:2px solid #1a3a5c;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.15)}
+input[type=color]{-webkit-appearance:none;border:none;cursor:pointer}
+button,select{font-family:Arial,sans-serif}
+select{padding:6px 8px;border:1px solid #e5e7eb;border-radius:6px;font-size:13px;color:#374151;background:#fff;outline:none;cursor:pointer}
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-track{background:#f1f1f1;border-radius:3px}
+::-webkit-scrollbar-thumb{background:#d1d5db;border-radius:3px}
+::-webkit-scrollbar-thumb:hover{background:#9ca3af}
+@keyframes shimmer{0%{background-position:-400px 0}100%{background-position:400px 0}}
+@keyframes fadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+.ai-point{animation:fadeUp .35s ease both}
+.ai-point:nth-child(2){animation-delay:.07s}
+.ai-point:nth-child(3){animation-delay:.14s}
+.ai-point:nth-child(4){animation-delay:.21s}
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:9999}
+.chat-user{background:#1a3a5c;color:#fff;border-radius:12px 12px 2px 12px;padding:9px 13px;font-size:13px;max-width:85%;align-self:flex-end;line-height:1.6;white-space:pre-wrap}
+.chat-ai{background:#f0f4f8;color:#1a1a2e;border-radius:12px 12px 12px 2px;padding:9px 13px;font-size:13px;max-width:92%;align-self:flex-start;line-height:1.6;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<div id="loading" style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;color:#6b7280">
+  <div style="width:40px;height:40px;border:3px solid #e5e7eb;border-top-color:#1a3a5c;border-radius:50%;animation:spin 0.8s linear infinite;margin-bottom:16px"></div>
+  <div style="font-size:14px;font-weight:500;color:#374151">正在加载组件库…</div>
+  <div style="font-size:12px;margin-top:6px;color:#9ca3af">首次加载需要联网，请稍候</div>
+</div>
+<style>@keyframes spin{to{transform:rotate(360deg)}}</style>
+<script type="text/babel" data-presets="env,react">
+const {useState,useRef,useEffect,useCallback}=React;
+
+/* ══════════════════════════════════════════════
+   配色方案 — 每个主题均为同色系渐变色阶
+   顺序：最深 → 深 → 中 → 浅中 → 浅 → 最浅 → 点缀1 → 点缀2
+══════════════════════════════════════════════ */
+var THEMES={
+  goldman:{
+    name:"高盛",
+    primary:"#0d2b45",
+    // 深蓝灰色系 8阶
+    palette:["#0d2b45","#1a3a5c","#1e5080","#2e6da4","#4a90c4","#7db8dc","#aed4eb","#d4ebf5"],
+    lineAccent:"#c8a951", // 折线用金色点缀
+    negColor:"#8b2020",
+  },
+  mckinsey:{
+    name:"麦肯锡",
+    primary:"#1a1a2e",
+    // 深蓝紫色系 8阶
+    palette:["#1a1a2e","#16213e","#0f3460","#24497a","#3a6494","#6088b4","#90aece","#c0d4e8"],
+    lineAccent:"#c0392b",
+    negColor:"#7b1818",
+  },
+  huatai:{
+    name:"华泰",
+    primary:"#8b1a1a",
+    // 红色系 8阶
+    palette:["#8b1a1a","#b52222","#d63031","#e74c3c","#e97a73","#f0a8a3","#f5cbc8","#faeae9"],
+    lineAccent:"#c0830a",
+    negColor:"#4a90c4",
+  },
+  boci:{
+    name:"中银",
+    primary:"#0d3580",
+    // 蓝色系 8阶
+    palette:["#0d3580","#1565c0","#1976d2","#2196f3","#64b5f6","#90caf9","#bbdefb","#e3f2fd"],
+    lineAccent:"#e8a838",
+    negColor:"#c62828",
+  },
+  galaxy:{
+    name:"银河",
+    primary:"#1b4d1e",
+    // 绿色系 8阶
+    palette:["#1b4d1e","#2e7d32","#388e3c","#4caf50","#81c784","#a5d6a7","#c8e6c9","#e8f5e9"],
+    lineAccent:"#e8a838",
+    negColor:"#c62828",
+  },
+};
+
+var CN_FONTS=[
+  {label:"微软雅黑",value:"Microsoft YaHei,sans-serif"},
+  {label:"宋体",    value:"SimSun,STSong,serif"},
+  {label:"楷体",    value:"KaiTi,STKaiti,serif"},
+  {label:"黑体",    value:"SimHei,STHeiti,sans-serif"},
+  {label:"仿宋",    value:"FangSong,STFangsong,serif"},
+  {label:"苹方",    value:"PingFang SC,sans-serif"},
+];
+var EN_FONTS=[
+  {label:"Arial",          value:"Arial,sans-serif"},
+  {label:"Helvetica",      value:"Helvetica,Arial,sans-serif"},
+  {label:"Times New Roman",value:"Times New Roman,Times,serif"},
+  {label:"Georgia",        value:"Georgia,serif"},
+  {label:"Garamond",       value:"Garamond,serif"},
+  {label:"Calibri",        value:"Calibri,sans-serif"},
+];
+var UNIT_FACTORS={"元":1,"万元":10000,"百万元":1000000,"亿元":100000000};
+var UNIT_LABELS=["元","万元","百万元","亿元"];
+
+var TEMPLATES=[
+  {id:"bar",        title:"财务概览",   subtitle:"收入/成本/利润对比",  tag:"绝对值", group:"基础"},
+  {id:"stacked",    title:"堆积柱状图", subtitle:"结构拆分/成本分解",   tag:"堆积",   group:"基础"},
+  {id:"line",       title:"增长趋势",   subtitle:"同比增速/利润率",     tag:"时序",   group:"基础"},
+  {id:"area",       title:"面积趋势图", subtitle:"发电量/交易量对比",   tag:"面积",   group:"基础"},
+  {id:"donut",      title:"收入结构",   subtitle:"分产品/分地区占比",   tag:"占比",   group:"基础"},
+  {id:"dual",       title:"量价数据",   subtitle:"销量与价格双轴",      tag:"双维度", group:"组合"},
+  {id:"barline",    title:"柱+折线组合",subtitle:"金额+同比增速",       tag:"组合",   group:"组合"},
+  {id:"stackedline",title:"堆积+折线",  subtitle:"分项堆积+总量趋势",   tag:"组合",   group:"组合"},
+  {id:"horizontal", title:"同业比较",   subtitle:"毛利率/市占率",       tag:"竞品",   group:"比较"},
+  {id:"waterfall",  title:"瀑布图",     subtitle:"利润/现金流拆解",     tag:"拆解",   group:"比较"},
+  {id:"radar",      title:"雷达图",     subtitle:"多维度评估/评分",     tag:"多维",   group:"比较"},
+  {id:"scatter",    title:"散点图",     subtitle:"市值/估值/回报分布",  tag:"分布",   group:"比较"},
+];
+
+var SAMPLE={
+  bar:{labels:["2020","2021","2022","2023","2024E"],datasets:[{label:"营业收入",data:[285,342,398,456,521]},{label:"营业成本",data:[198,235,271,306,347]},{label:"净利润",data:[52,71,89,108,130]}]},
+  stacked:{labels:["2020年末","2021年末","2022年末","2023年末","2024年末","2025年末"],datasets:[{label:"养老金基金",data:[20,28,29,32,40,75]},{label:"公募基金",data:[25,30,28,27,25,5]},{label:"银行理财",data:[20,22,25,26,30,28]},{label:"保险资管",data:[18,22,22,20,28,30]},{label:"信托",data:[15,18,18,18,22,25]},{label:"私募基金",data:[8,12,14,12,12,15]},{label:"基金及私募子",data:[5,3,3,3,3,3]},{label:"券商私募及子",data:[2,3,2,2,3,3]}]},
+  line:{labels:["Q1'22","Q2'22","Q3'22","Q4'22","Q1'23","Q2'23","Q3'23","Q4'23"],datasets:[{label:"收入增速(%)",data:[18.2,22.5,19.8,25.1,20.3,23.7,28.1,31.4]},{label:"净利率(%)",data:[15.1,17.3,16.8,18.2,17.5,19.1,20.3,22.1]}]},
+  area:{labels:["2010","2012","2014","2015","2016","2018","2020","2022"],datasets:[{label:"本地发电(GWh)",data:[380,450,310,510,340,360,330,460]},{label:"进口电量(GWh)",data:[290,305,315,260,325,355,450,375]}]},
+  donut:{labels:["华东","华南","华北","西部","海外"],data:[34,26,19,12,9]},
+  dual:{labels:["2020","2021","2022","2023","2024E"],volume:[1240,1580,1820,2150,2490],price:[128,142,158,171,185]},
+  barline:{labels:["2019","2020","2021","2022","2023","2024E"],datasets:[{label:"营业收入(亿元)",data:[182,205,258,321,398,467],type:"bar"},{label:"同比增速(%)",data:[null,12.6,25.9,24.4,23.9,17.3],type:"line"}]},
+  stackedline:{labels:["2020","2021","2022","2023","2024E"],stacks:[{label:"A业务",data:[85,102,121,143,168]},{label:"B业务",data:[72,91,108,127,149]},{label:"C业务",data:[51,63,78,92,108]}],line:{label:"总收入",data:[208,256,307,362,425]}},
+  horizontal:{labels:["本司","公司B","公司C","公司D","公司E","行业均值"],data:[42.8,38.5,35.2,31.7,28.9,35.4]},
+  waterfall:{labels:["期初利润","收入增长","成本优化","费用增加","汇率影响","期末利润"],data:[100,45,22,-18,-8,141],types:["total","positive","positive","negative","negative","total"]},
+  radar:{labels:["可再生并网","削峰填谷","气候韧性","离网供电","电网稳定"],datasets:[{label:"莱索托",data:[85,70,60,40,55]},{label:"行业平均",data:[60,65,55,60,70]}]},
+  scatter:{labels:[],datasets:[{label:"标的公司",data:[{x:18.5,y:22.3},{x:22.1,y:18.7},{x:15.3,y:31.2},{x:28.7,y:14.5},{x:12.8,y:38.1},{x:35.2,y:12.3},{x:9.5,y:45.2},{x:42.1,y:9.8}]}]},
+};
+var AUTO_TITLES={
+  bar:"营业收入 / 成本 / 净利润",
+  stacked:"分板块营业收入堆积（百万元）",
+  line:"收入增速与净利率趋势（%）",
+  area:"本地发电量与进口电量变化（GWh）",
+  donut:"收入结构（按地区）",
+  dual:"产品销量与均价走势",
+  barline:"营业收入及同比增速",
+  stackedline:"分业务收入堆积与总量趋势",
+  horizontal:"同行业毛利率对比（%）",
+  waterfall:"利润变化拆解",
+  radar:"多维度评估",
+  scatter:"P/E vs 净利润增速",
+};
+
+/* ══════════════════════════════════════════════
+   原子组件
+══════════════════════════════════════════════ */
+function Btn(p){return <button onClick={p.onClick} disabled={p.disabled} style={Object.assign({padding:"7px 14px",borderRadius:8,border:"1px solid #e5e7eb",background:p.disabled?"#f3f4f6":"#fff",color:p.disabled?"#9ca3af":"#1a1a2e",fontSize:13,fontWeight:500,cursor:p.disabled?"not-allowed":"pointer"},p.style)}>{p.children}</button>;}
+function Tog(p){return(<div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:8}}><span style={{fontSize:13,color:"#374151"}}>{p.label}</span><div onClick={function(){p.onChange(!p.value);}} style={{width:36,height:20,borderRadius:10,background:p.value?p.color:"#d1d5db",cursor:"pointer",position:"relative",flexShrink:0}}><div style={{position:"absolute",top:2,left:p.value?18:2,width:16,height:16,borderRadius:8,background:"#fff",transition:"left .2s"}}/></div></div>);}
+function Tag(p){return <span onClick={p.onClick} style={{display:"inline-block",padding:"3px 10px",borderRadius:20,fontSize:12,cursor:p.onClick?"pointer":"default",background:p.active?p.color+"20":"#f3f4f6",color:p.active?p.color:"#6b7280",border:"1px solid "+(p.active?p.color+"50":"transparent"),fontWeight:p.active?600:400,userSelect:"none"}}>{p.children}</span>;}
+function Collapsible(p){var s=useState(p.defaultOpen||false);var isOpen=s[0],setOpen=s[1];return(<div style={{borderBottom:"0.5px solid #f0f0f0",paddingBottom:isOpen?8:0}}><div onClick={function(){setOpen(function(v){return !v;});}} style={{fontSize:11,fontWeight:600,color:"#6b7280",textTransform:"uppercase",letterSpacing:"0.08em",marginTop:14,marginBottom:0,display:"flex",alignItems:"center",justifyContent:"space-between",cursor:"pointer",userSelect:"none"}}><span>{p.label}</span><span style={{fontSize:14,color:"#9ca3af"}}>{isOpen?"▾":"›"}</span></div>{isOpen&&<div style={{marginTop:8}}>{p.children}</div>}</div>);}
+
+/* ══════════════════════════════════════════════
+   API 工具函数
+══════════════════════════════════════════════ */
+async function callDeepSeek(messages,maxTokens){
+  var apiKey=localStorage.getItem("ds_api_key")||"";
+  if(!apiKey)throw new Error("未配置API Key");
+  var resp=await fetch("https://api.deepseek.com/chat/completions",{
+    method:"POST",mode:"cors",credentials:"omit",
+    headers:{"Content-Type":"application/json","Authorization":"Bearer "+apiKey},
+    body:JSON.stringify({model:"deepseek-chat",messages:messages,max_tokens:maxTokens||800,temperature:0.6})
+  });
+  if(!resp.ok){var t=await resp.text();throw new Error("API错误"+resp.status+": "+t.slice(0,200));}
+  var data=await resp.json();
+  return (data.choices&&data.choices[0]&&data.choices[0].message&&data.choices[0].message.content)||"";
+}
+
+/* ══════════════════════════════════════════════
+   API 设置弹窗
+══════════════════════════════════════════════ */
+function ApiSettingsModal(p){
+  var keyS=useState(localStorage.getItem("ds_api_key")||"");var key=keyS[0],setKey=keyS[1];
+  function save(){localStorage.setItem("ds_api_key",key);p.onClose();}
+  return(<div className="modal-overlay" onClick={function(e){if(e.target===e.currentTarget)p.onClose();}}><div style={{background:"#fff",borderRadius:14,padding:"28px 32px",width:460,boxShadow:"0 20px 60px rgba(0,0,0,.15)"}}><div style={{fontSize:16,fontWeight:700,color:"#1a1a2e",marginBottom:6}}>DeepSeek API 设置</div><div style={{fontSize:13,color:"#6b7280",marginBottom:20,lineHeight:1.7}}>API Key 保存在浏览器本地，不上传服务器。<br/>获取：<a href="https://platform.deepseek.com" target="_blank" style={{color:"#1a3a5c"}}>platform.deepseek.com</a></div><input type="password" value={key} onChange={function(e){setKey(e.target.value);}} placeholder="sk-xxx..." style={{width:"100%",padding:"10px 12px",border:"1px solid #e5e7eb",borderRadius:8,fontSize:13,outline:"none",marginBottom:16}}/><div style={{display:"flex",gap:10,justifyContent:"flex-end"}}><Btn onClick={p.onClose}>取消</Btn><Btn onClick={save} style={{background:"#1a3a5c",color:"#fff",border:"none"}}>保存</Btn></div></div></div>);
+}
+
+/* ══════════════════════════════════════════════
+   背景上下文填写卡片（首页）
+══════════════════════════════════════════════ */
+function ContextCard(p){
+  var ctx=p.context;
+  var pri="#1a3a5c";
+  return(
+    <div style={{background:"#fff",borderRadius:12,border:"1px solid #e5e7eb",padding:"18px 20px",marginBottom:18}}>
+      <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:14}}>
+        <div style={{width:3,height:18,borderRadius:2,background:pri}}/>
+        <span style={{fontSize:14,fontWeight:700,color:"#1a1a2e"}}>分析背景（填写后AI更准确）</span>
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:10}}>
+        <div>
+          <div style={{fontSize:11,color:"#6b7280",marginBottom:4}}>公司 / 机构名称</div>
+          <input value={ctx.company} onChange={function(e){p.onChange(Object.assign({},ctx,{company:e.target.value}));}} placeholder="如：招商证券" style={{width:"100%",padding:"7px 10px",border:"1px solid #e5e7eb",borderRadius:7,fontSize:13,outline:"none",color:"#374151"}}/>
+        </div>
+        <div>
+          <div style={{fontSize:11,color:"#6b7280",marginBottom:4}}>行业 / 板块</div>
+          <input value={ctx.industry} onChange={function(e){p.onChange(Object.assign({},ctx,{industry:e.target.value}));}} placeholder="如：券商，资产管理" style={{width:"100%",padding:"7px 10px",border:"1px solid #e5e7eb",borderRadius:7,fontSize:13,outline:"none",color:"#374151"}}/>
+        </div>
+      </div>
+      <div style={{marginBottom:10}}>
+        <div style={{fontSize:11,color:"#6b7280",marginBottom:4}}>数据说明 / 展示目的</div>
+        <input value={ctx.dataDesc} onChange={function(e){p.onChange(Object.assign({},ctx,{dataDesc:e.target.value}));}} placeholder="如：2020-2025年末各业务板块营业收入堆积，展示业务结构变化" style={{width:"100%",padding:"7px 10px",border:"1px solid #e5e7eb",borderRadius:7,fontSize:13,outline:"none",color:"#374151"}}/>
+      </div>
+      <div>
+        <div style={{fontSize:11,color:"#6b7280",marginBottom:4}}>分析侧重点（可选）</div>
+        <input value={ctx.focus} onChange={function(e){p.onChange(Object.assign({},ctx,{focus:e.target.value}));}} placeholder="如：重点关注私募基金和养老金业务的高速增长" style={{width:"100%",padding:"7px 10px",border:"1px solid #e5e7eb",borderRadius:7,fontSize:13,outline:"none",color:"#374151"}}/>
+      </div>
+      {(ctx.company||ctx.industry||ctx.dataDesc)&&<div style={{marginTop:10,padding:"6px 10px",background:"#f0fdf4",borderRadius:6,fontSize:11,color:"#16a34a"}}>✓ 背景信息已填写，AI分析将结合此上下文</div>}
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════════════
+   AI 推荐对话框（首页）
+══════════════════════════════════════════════ */
+function AiRecommendChat(p){
+  var msgsS=useState([{role:"ai",text:"您好！请先填写上方的分析背景，再上传数据或直接描述需求，我来推荐最合适的图表模板。"}]);
+  var inputS=useState(""),loadingS=useState(false),uploadedS=useState(false);
+  var msgs=msgsS[0],setMsgs=msgsS[1];
+  var input=inputS[0],setInput=inputS[1];
+  var loading=loadingS[0],setLoading=loadingS[1];
+  var uploaded=uploadedS[0],setUploaded=uploadedS[1];
+  var bottomRef=useRef(null),fileRef=useRef(null);
+
+  useEffect(function(){if(bottomRef.current)bottomRef.current.scrollIntoView({behavior:"smooth"});},[msgs]);
+
+  function addMsg(role,text){setMsgs(function(prev){return prev.concat([{role:role,text:text}]);});}
+
+  function handleFile(e){
+    var file=e.target.files&&e.target.files[0];if(!file)return;
+    if(!window.XLSX){addMsg("ai","XLSX库尚未就绪，请稍候再试。");return;}
+    var reader=new FileReader();
+    reader.onload=function(ev){
+      var wb=window.XLSX.read(ev.target.result,{type:"binary"});
+      var ws=wb.Sheets[wb.SheetNames[0]];
+      var raw=window.XLSX.utils.sheet_to_json(ws,{header:1,defval:""});
+      p.onRawData(raw);setUploaded(true);
+      var preview=raw.slice(0,4).map(function(r){return r.slice(0,6).join(" | ");}).join("\n");
+      addMsg("ai","✅ 数据已上传（共"+raw.length+"行）。预览：\n"+preview+"\n\n请描述您想展示什么？");
+    };
+    reader.readAsBinaryString(file);e.target.value="";
+  }
+
+  function buildCtxStr(){
+    var ctx=p.context;var parts=[];
+    if(ctx.company)parts.push("公司："+ctx.company);
+    if(ctx.industry)parts.push("行业："+ctx.industry);
+    if(ctx.dataDesc)parts.push("数据："+ctx.dataDesc);
+    if(ctx.focus)parts.push("侧重："+ctx.focus);
+    return parts.length?"【分析背景】"+parts.join("；")+"。":"";
+  }
+
+  async function handleSend(){
+    var q=input.trim();if(!q||loading)return;
+    addMsg("user",q);setInput("");setLoading(true);
+    var ctxStr=buildCtxStr();
+    var tplList=TEMPLATES.map(function(t){return t.id+":"+t.title+"("+t.subtitle+")";}).join("，");
+    var sysPrompt="你是券商研报图表工作室智能助手。可用模板："+tplList+"。"+ctxStr+"根据用户需求推荐1-2个模板，说明理由（2-3句话），最后用【推荐模板：xxx】标注ID。";
+    var apiKey=localStorage.getItem("ds_api_key")||"";
+    if(!apiKey){
+      var rec=localRecommend(q);addMsg("ai","（未配置API Key，使用本地规则推荐）\n"+rec.text);
+      setLoading(false);if(rec.ids)p.onRecommend(rec.ids);return;
+    }
+    try{
+      var text=await callDeepSeek([{role:"system",content:sysPrompt},{role:"user",content:q}],500);
+      addMsg("ai",text);
+      var match=text.match(/【推荐模板[：:]\s*([^\】]+)】/);
+      if(match){var ids=match[1].split(/[,，\s]+/).filter(Boolean);p.onRecommend(ids);}
+    }catch(err){var rec2=localRecommend(q);addMsg("ai","（API调用失败）\n"+rec2.text);if(rec2.ids)p.onRecommend(rec2.ids);}
+    setLoading(false);
+  }
+
+  function localRecommend(q){
+    var q2=q.toLowerCase();
+    if(/占比|结构|比例|份额|饼/.test(q2))return{ids:["donut"],text:"推荐**收入结构（环形图）**，清晰展示各部分占比。【推荐模板：donut】"};
+    if(/堆积|拆分|分项|分板块|组成|构成/.test(q2))return{ids:["stacked","stackedline"],text:"推荐**堆积柱状图**或**堆积+折线**，前者展示绝对值构成，后者可叠加总量趋势线。【推荐模板：stacked，stackedline】"};
+    if(/增速|同比|趋势|折线|变化/.test(q2))return{ids:["barline"],text:"推荐**柱+折线组合**，既展示绝对值又展示增速趋势。【推荐模板：barline】"};
+    if(/对比|竞品|同行|比较|排名/.test(q2))return{ids:["horizontal"],text:"推荐**同业比较（水平柱状图）**，横向对比一目了然。【推荐模板：horizontal】"};
+    if(/量价|双轴|销量|价格/.test(q2))return{ids:["dual"],text:"推荐**量价数据双轴图**。【推荐模板：dual】"};
+    if(/瀑布|拆解|贡献/.test(q2))return{ids:["waterfall"],text:"推荐**瀑布图**，展示各因素贡献。【推荐模板：waterfall】"};
+    if(/雷达|多维|评分/.test(q2))return{ids:["radar"],text:"推荐**雷达图**，展示多维度评估。【推荐模板：radar】"};
+    return{ids:["bar","barline"],text:"推荐**财务概览柱状图**或**柱+折线组合**。【推荐模板：bar，barline】"};
+  }
+
+  return(
+    <div style={{background:"#fff",borderRadius:12,border:"1px solid #e5e7eb",overflow:"hidden"}}>
+      <div style={{background:"linear-gradient(135deg,#1a3a5c,#2e6da4)",padding:"12px 16px",display:"flex",alignItems:"center",gap:10}}>
+        <div style={{width:30,height:30,borderRadius:7,background:"rgba(255,255,255,.15)",display:"flex",alignItems:"center",justifyContent:"center"}}><svg width="15" height="15" viewBox="0 0 24 24" fill="#fff"><path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 17l-6.2 4.3 2.4-7.4L2 9.4h7.6z"/></svg></div>
+        <div><div style={{fontSize:13,fontWeight:700,color:"#fff"}}>AI 图表推荐</div><div style={{fontSize:11,color:"rgba(255,255,255,.7)"}}>描述需求 → 获取模板推荐</div></div>
+        <div style={{flex:1}}/>
+        <button onClick={function(){fileRef.current&&fileRef.current.click();}} style={{padding:"5px 12px",borderRadius:7,background:"rgba(255,255,255,.15)",border:"1px solid rgba(255,255,255,.3)",color:"#fff",fontSize:11,fontWeight:600,cursor:"pointer"}}>
+          {uploaded?"✓ 已上传":"上传数据"}
+        </button>
+        <input ref={fileRef} type="file" accept=".xlsx,.xls" style={{display:"none"}} onChange={handleFile}/>
+      </div>
+      <div style={{height:180,overflowY:"auto",padding:"12px 14px",display:"flex",flexDirection:"column",gap:9}}>
+        {msgs.map(function(m,i){return(
+          <div key={i} style={{display:"flex",justifyContent:m.role==="user"?"flex-end":"flex-start",alignItems:"flex-start",gap:7}}>
+            {m.role==="ai"&&<div style={{width:24,height:24,borderRadius:5,background:"#1a3a5c10",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,marginTop:1}}><svg width="12" height="12" viewBox="0 0 24 24" fill="#1a3a5c"><path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 17l-6.2 4.3 2.4-7.4L2 9.4h7.6z"/></svg></div>}
+            <div className={m.role==="user"?"chat-user":"chat-ai"}>{m.text}</div>
+          </div>
+        );})}
+        {loading&&<div style={{display:"flex",alignItems:"center",gap:7}}><div style={{width:24,height:24,borderRadius:5,background:"#1a3a5c10",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}><svg width="12" height="12" viewBox="0 0 24 24" fill="#1a3a5c"><path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 17l-6.2 4.3 2.4-7.4L2 9.4h7.6z"/></svg></div><div className="chat-ai" style={{display:"flex",gap:4,alignItems:"center"}}>{[0,1,2].map(function(i){return <span key={i} style={{width:5,height:5,borderRadius:"50%",background:"#1a3a5c",display:"inline-block",animation:"pulse 1.2s ease-in-out infinite",animationDelay:(i*0.2)+"s"}}/>;})}</div></div>}
+        <div ref={bottomRef}/>
+      </div>
+      <div style={{padding:"8px 12px",borderTop:"1px solid #f0f0f0",display:"flex",gap:7}}>
+        <input value={input} onChange={function(e){setInput(e.target.value);}} onKeyDown={function(e){if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();handleSend();}}} placeholder="描述您的需求，如：展示五年各板块营收结构…" style={{flex:1,padding:"7px 10px",border:"1px solid #e5e7eb",borderRadius:7,fontSize:12,outline:"none",color:"#374151"}}/>
+        <button onClick={handleSend} disabled={!input.trim()||loading} style={{padding:"7px 14px",borderRadius:7,border:"none",background:(!input.trim()||loading)?"#f3f4f6":"#1a3a5c",color:(!input.trim()||loading)?"#9ca3af":"#fff",fontSize:12,fontWeight:600,cursor:(!input.trim()||loading)?"not-allowed":"pointer"}}>发送</button>
+      </div>
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════════════
+   图表渲染
+══════════════════════════════════════════════ */
+function ChartView(p){
+  var canvasRef=useRef(null),instRef=useRef(null);
+  var themeObj=THEMES[p.theme]||THEMES.goldman;
+  var pal=themeObj.palette; // 同色系8阶
+  var lineAcc=themeObj.lineAccent;
+  var negCol=themeObj.negColor;
+  var fmtV=useCallback(function(v){var n=parseFloat(v);if(isNaN(n))return String(v);if(Math.abs(n)>=1000)return n.toLocaleString("zh-CN",{maximumFractionDigits:1});return String(parseFloat(n.toFixed(2)));},[]); 
+
+  useEffect(function(){
+    var canvas=canvasRef.current;if(!canvas||!window.Chart)return;
+    if(instRef.current){instRef.current.destroy();instRef.current=null;}
+    var xFont={family:p.cnFont,size:p.xSize};
+    var yFont={family:p.enFont,size:p.ySize};
+    var gc=p.showGrid?"#e5e7eb":"transparent";
+    var ad=p.showAxis,lc="#374151";
+    var yLabel=p.dstUnit?"（"+p.dstUnit+"）":"";
+    var xSc={grid:{color:gc},ticks:{display:ad,color:lc,font:xFont},border:{display:ad,color:"#d1d5db"}};
+    var ySc={grid:{color:gc},ticks:{display:ad,color:lc,font:yFont,callback:fmtV},border:{display:ad,color:"#d1d5db"},title:{display:!!(p.dstUnit&&ad),text:yLabel,color:"#9ca3af",font:{size:10}}};
+    var useD=p.externalData||SAMPLE;
+    var tt={backgroundColor:"#1a1a2e",titleColor:"#fff",bodyColor:"#d1d5db",padding:10,cornerRadius:6};
+    var cfg={};
+
+    if(p.type==="bar"){
+      var db=useD.bar||SAMPLE.bar;
+      cfg={type:"bar",data:{labels:db.labels,datasets:db.datasets.map(function(s,i){return{label:s.label,data:s.data,backgroundColor:pal[i]+"ee",borderRadius:3,borderSkipped:false};})},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:tt},layout:{padding:{top:30,right:14,bottom:6,left:6}},scales:{x:xSc,y:ySc}}};
+
+    }else if(p.type==="stacked"){
+      var ds=useD.stacked||SAMPLE.stacked;
+      // 堆积图：用palette的8个色阶，确保同色系
+      cfg={type:"bar",data:{labels:ds.labels,datasets:ds.datasets.map(function(s,i){return{label:s.label,data:s.data,backgroundColor:pal[i%pal.length]+"ee",borderWidth:0,stack:"s"};})},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:tt},layout:{padding:{top:30,right:14,bottom:6,left:6}},scales:{x:Object.assign({},xSc,{stacked:true}),y:Object.assign({},ySc,{stacked:true})}}};
+
+    }else if(p.type==="line"){
+      var dl=useD.line||SAMPLE.line;
+      cfg={type:"line",data:{labels:dl.labels,datasets:dl.datasets.map(function(s,i){return{label:s.label,data:s.data,borderColor:i===0?pal[0]:pal[3],backgroundColor:(i===0?pal[0]:pal[3])+"18",borderWidth:2,pointRadius:3,pointHoverRadius:5,pointBackgroundColor:i===0?pal[0]:pal[3],fill:i===1,tension:0.35};})},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:tt},layout:{padding:{top:30,right:14,bottom:6,left:6}},scales:{x:xSc,y:ySc}}};
+
+    }else if(p.type==="area"){
+      var da=useD.area||SAMPLE.area;
+      cfg={type:"line",data:{labels:da.labels,datasets:da.datasets.map(function(s,i){return{label:s.label,data:s.data,borderColor:i===0?pal[0]:pal[4],backgroundColor:(i===0?pal[0]:pal[4])+"55",borderWidth:2,pointRadius:3,pointBackgroundColor:i===0?pal[0]:pal[4],fill:true,tension:0.4};})},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:tt},layout:{padding:{top:30,right:14,bottom:6,left:6}},scales:{x:xSc,y:ySc}}};
+
+    }else if(p.type==="donut"){
+      var dd=useD.donut||SAMPLE.donut;
+      // 环形图：用5个不同深浅色阶
+      var donutColors=[pal[0],pal[1],pal[3],pal[5],pal[6]];
+      cfg={type:"doughnut",data:{labels:dd.labels,datasets:[{data:dd.data,backgroundColor:donutColors.slice(0,dd.labels.length),borderWidth:2,borderColor:"#fff",hoverOffset:6}]},options:{responsive:true,maintainAspectRatio:false,cutout:p.chartSubtype==="pie"?"0%":"62%",plugins:{legend:{display:false},tooltip:tt},layout:{padding:20}}};
+
+    }else if(p.type==="dual"){
+      var ddu=useD.dual||SAMPLE.dual;
+      var y1Sc={position:"right",grid:{drawOnChartArea:false},ticks:{display:ad,color:lineAcc,font:yFont,callback:fmtV},border:{display:ad}};
+      cfg={type:"bar",data:{labels:ddu.labels,datasets:[{label:"销量(万件)",data:ddu.volume,backgroundColor:pal[0]+"cc",borderRadius:3,yAxisID:"y",order:2},{label:"均价",data:ddu.price,type:"line",borderColor:lineAcc,backgroundColor:lineAcc+"20",borderWidth:2.5,pointRadius:3,pointBackgroundColor:lineAcc,fill:false,yAxisID:"y1",order:1,tension:0.2}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:tt},layout:{padding:{top:30,right:14,bottom:6,left:6}},scales:{x:xSc,y:ySc,y1:y1Sc}}};
+
+    }else if(p.type==="barline"){
+      var dbl=useD.barline||SAMPLE.barline;
+      var y1Sc2={position:"right",grid:{drawOnChartArea:false},ticks:{display:ad,color:lineAcc,font:yFont,callback:function(v){return v+(v!=null?"%":"");}},border:{display:ad}};
+      cfg={type:"bar",data:{labels:dbl.labels,datasets:[
+        {label:dbl.datasets[0].label,data:dbl.datasets[0].data,backgroundColor:pal[0]+"cc",borderRadius:3,yAxisID:"y",order:2,type:"bar"},
+        {label:dbl.datasets[1].label,data:dbl.datasets[1].data,type:"line",borderColor:lineAcc,backgroundColor:lineAcc+"20",borderWidth:2.5,pointRadius:3.5,pointBackgroundColor:lineAcc,fill:false,yAxisID:"y1",order:1,tension:0.3,spanGaps:true}
+      ]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:tt},layout:{padding:{top:30,right:14,bottom:6,left:6}},scales:{x:xSc,y:ySc,y1:y1Sc2}}};
+
+    }else if(p.type==="stackedline"){
+      var dsl=useD.stackedline||SAMPLE.stackedline;
+      var slColors=[pal[0],pal[2],pal[4],pal[6],pal[1],pal[3]];
+      var stackDs=dsl.stacks.map(function(s,i){return{label:s.label,data:s.data,backgroundColor:slColors[i%slColors.length]+"ee",borderWidth:0,stack:"s",type:"bar"};});
+      var lineDs2={label:dsl.line.label,data:dsl.line.data,type:"line",borderColor:lineAcc,backgroundColor:"transparent",borderWidth:2.5,pointRadius:3.5,pointBackgroundColor:lineAcc,fill:false,tension:0.3,order:0};
+      cfg={type:"bar",data:{labels:dsl.labels,datasets:stackDs.concat([lineDs2])},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:tt},layout:{padding:{top:30,right:14,bottom:6,left:6}},scales:{x:Object.assign({},xSc,{stacked:true}),y:Object.assign({},ySc,{stacked:false})}}};
+
+    }else if(p.type==="horizontal"){
+      var dh=useD.horizontal||SAMPLE.horizontal;
+      var bgs2=dh.data.map(function(_,i){return i===0?pal[0]+"ee":i===dh.data.length-1?pal[4]+"99":pal[2]+"bb";});
+      var xScH={grid:{color:gc},ticks:{display:ad,color:lc,font:xFont,callback:function(v){return v+"%";}},border:{display:ad,color:"#d1d5db"},min:0,max:55};
+      var yScH={grid:{color:"transparent"},ticks:{display:ad,color:lc,font:xFont},border:{display:ad}};
+      cfg={type:"bar",data:{labels:dh.labels,datasets:[{label:"",data:dh.data,backgroundColor:bgs2,borderRadius:3,borderSkipped:false}]},options:{responsive:true,maintainAspectRatio:false,indexAxis:"y",plugins:{legend:{display:false},tooltip:tt},layout:{padding:{top:6,right:30,bottom:6,left:6}},scales:{x:xScH,y:yScH}}};
+
+    }else if(p.type==="waterfall"){
+      var dw=useD.waterfall||SAMPLE.waterfall;
+      var runningTotal=0,bases=[],vals=[],bgcs=[];
+      dw.data.forEach(function(v,i){
+        var typ=dw.types&&dw.types[i]||"positive";
+        if(typ==="total"){bases.push(0);vals.push(runningTotal+(i===0?0:v));bgcs.push(pal[0]+"cc");if(i>0)runningTotal+=v;}
+        else if(typ==="positive"){bases.push(runningTotal);vals.push(v);bgcs.push(pal[3]+"cc");runningTotal+=v;}
+        else{bases.push(runningTotal+v);vals.push(-v);bgcs.push(negCol+"cc");runningTotal+=v;}
+      });
+      cfg={type:"bar",data:{labels:dw.labels,datasets:[{label:"base",data:bases,backgroundColor:"transparent",borderWidth:0,stack:"s"},{label:"val",data:vals,backgroundColor:bgcs,borderRadius:3,borderSkipped:false,stack:"s"}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:function(ctx){if(ctx.datasetIndex===0)return null;return dw.labels[ctx.dataIndex]+": "+fmtV(dw.data[ctx.dataIndex]);}},backgroundColor:"#1a1a2e",titleColor:"#fff",bodyColor:"#d1d5db",padding:10,cornerRadius:6}},layout:{padding:{top:30,right:14,bottom:6,left:6}},scales:{x:xSc,y:ySc}}};
+
+    }else if(p.type==="radar"){
+      var dr=useD.radar||SAMPLE.radar;
+      cfg={type:"radar",data:{labels:dr.labels,datasets:dr.datasets.map(function(s,i){return{label:s.label,data:s.data,borderColor:i===0?pal[0]:pal[4],backgroundColor:(i===0?pal[0]:pal[4])+"30",borderWidth:2,pointRadius:3,pointBackgroundColor:i===0?pal[0]:pal[4]};})},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:tt},scales:{r:{angleLines:{color:"#e5e7eb"},grid:{color:"#e5e7eb"},pointLabels:{font:{family:p.cnFont,size:p.xSize},color:"#374151"},ticks:{display:false}}},layout:{padding:20}}};
+
+    }else if(p.type==="scatter"){
+      var dsc=useD.scatter||SAMPLE.scatter;
+      cfg={type:"scatter",data:{datasets:dsc.datasets.map(function(s,i){return{label:s.label,data:s.data,backgroundColor:pal[i]+"cc",borderColor:pal[i],pointRadius:6,pointHoverRadius:8};})},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:Object.assign({},tt,{callbacks:{label:function(ctx){return "P/E:"+ctx.raw.x+", 增速:"+ctx.raw.y+"%";}}})},layout:{padding:{top:20,right:20,bottom:6,left:6}},scales:{x:Object.assign({},xSc,{title:{display:ad,text:"市盈率P/E",color:"#9ca3af",font:{size:11}}}),y:Object.assign({},ySc,{title:{display:ad,text:"净利润增速(%)",color:"#9ca3af",font:{size:11}}})}}};
+    }
+
+    // 数据标签
+    if(p.showLabels&&cfg.options&&p.type!=="donut"&&p.type!=="radar"&&p.type!=="scatter"&&p.type!=="waterfall"){
+      cfg.options.animation={onComplete:function(){
+        var chart=this,ctx=chart.ctx;
+        chart.data.datasets.forEach(function(ds,di){
+          var meta=chart.getDatasetMeta(di);if(meta.hidden)return;
+          if(ds.type==="line"||(p.type==="line"||p.type==="area")){
+            meta.data.forEach(function(el,pi){var val=ds.data[pi];if(val==null)return;var pos=el.tooltipPosition?el.tooltipPosition():{x:el.x,y:el.y};ctx.save();ctx.fillStyle="#374151";ctx.font="bold "+p.labelSize+"px "+p.enFont;ctx.textAlign="center";ctx.textBaseline="bottom";ctx.fillText(fmtV(val),pos.x,pos.y-4);ctx.restore();});
+          }else{
+            meta.data.forEach(function(el,pi){var val=ds.data[pi];if(val==null||val===0)return;var pos=el.tooltipPosition?el.tooltipPosition():{x:el.x,y:el.y};ctx.save();ctx.fillStyle="#374151";ctx.font=p.labelSize+"px "+p.enFont;ctx.textAlign="center";ctx.textBaseline="bottom";ctx.fillText(fmtV(val),pos.x,pos.y-2);ctx.restore();});
+          }
+        });
+      }};
+    }
+    if(p.showLabels&&p.type==="donut"&&cfg.options){
+      var ddL=useD.donut||SAMPLE.donut;var tot=ddL.data.reduce(function(a,b){return a+b;},0);
+      cfg.options.animation={onComplete:function(){var chart=this,ctx=chart.ctx,meta=chart.getDatasetMeta(0);meta.data.forEach(function(el,pi){var val=ddL.data[pi];if(val==null)return;var pct=((val/tot)*100).toFixed(1)+"%";var mid=el.startAngle+(el.endAngle-el.startAngle)/2;var r=(el.outerRadius+el.innerRadius)/2;ctx.save();ctx.fillStyle="#fff";ctx.font="bold "+p.labelSize+"px "+p.enFont;ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText(pct,el.x+Math.cos(mid)*r,el.y+Math.sin(mid)*r);ctx.restore();});}};}
+
+    instRef.current=new window.Chart(canvas,cfg);
+    return function(){if(instRef.current){instRef.current.destroy();instRef.current=null;}};
+  },[p.type,p.theme,p.cnFont,p.enFont,p.xSize,p.ySize,p.labelSize,p.showGrid,p.showLabels,p.showAxis,p.dstUnit,p.externalData,p.chartSubtype,fmtV]);
+
+  function renderLegend(){
+    if(!p.showLegend)return null;
+    var useD=p.externalData||SAMPLE;
+    if(p.type==="donut"){var d=useD.donut||SAMPLE.donut;var donutColors2=[pal[0],pal[1],pal[3],pal[5],pal[6]];return <div style={{display:"flex",flexWrap:"wrap",gap:10,marginTop:8}}>{d.labels.map(function(l,i){return <span key={l} style={{display:"flex",alignItems:"center",gap:5,fontSize:12,color:"#6b7280"}}><span style={{width:10,height:10,borderRadius:2,background:donutColors2[i],display:"inline-block"}}/>{l} {d.data[i]}%</span>;})}</div>;}
+    if(p.type==="dual"){return <div style={{display:"flex",gap:16,marginTop:8}}><span style={{display:"flex",alignItems:"center",gap:5,fontSize:12,color:"#6b7280"}}><span style={{width:10,height:10,borderRadius:2,background:pal[0],display:"inline-block"}}/>销量</span><span style={{display:"flex",alignItems:"center",gap:5,fontSize:12,color:"#6b7280"}}><span style={{width:22,height:3,background:lineAcc,display:"inline-block",borderRadius:2}}/>均价</span></div>;}
+    if(p.type==="radar"){var dr2=useD.radar||SAMPLE.radar;return <div style={{display:"flex",flexWrap:"wrap",gap:12,marginTop:8}}>{dr2.datasets.map(function(s,i){return <span key={s.label} style={{display:"flex",alignItems:"center",gap:5,fontSize:12,color:"#6b7280"}}><span style={{width:22,height:3,background:i===0?pal[0]:pal[4],display:"inline-block",borderRadius:2}}/>{s.label}</span>;})}</div>;}
+    if(p.type==="waterfall"){return <div style={{display:"flex",gap:12,marginTop:8}}><span style={{display:"flex",alignItems:"center",gap:5,fontSize:12,color:"#6b7280"}}><span style={{width:10,height:10,background:pal[3]+"cc",display:"inline-block",borderRadius:2}}/>正向贡献</span><span style={{display:"flex",alignItems:"center",gap:5,fontSize:12,color:"#6b7280"}}><span style={{width:10,height:10,background:negCol+"cc",display:"inline-block",borderRadius:2}}/>负向拖累</span><span style={{display:"flex",alignItems:"center",gap:5,fontSize:12,color:"#6b7280"}}><span style={{width:10,height:10,background:pal[0]+"cc",display:"inline-block",borderRadius:2}}/>合计</span></div>;}
+    if(p.type==="stacked"){var ds2=useD.stacked||SAMPLE.stacked;return <div style={{display:"flex",flexWrap:"wrap",gap:10,marginTop:8}}>{ds2.datasets.map(function(s,i){return <span key={s.label} style={{display:"flex",alignItems:"center",gap:5,fontSize:12,color:"#6b7280"}}><span style={{width:10,height:10,borderRadius:2,background:pal[i%pal.length],display:"inline-block"}}/>{s.label}</span>;})}</div>;}
+    if(p.type==="stackedline"){var sl=useD.stackedline||SAMPLE.stackedline;var slC2=[pal[0],pal[2],pal[4],pal[6],pal[1],pal[3]];return <div style={{display:"flex",flexWrap:"wrap",gap:10,marginTop:8}}>{sl.stacks.map(function(s,i){return <span key={s.label} style={{display:"flex",alignItems:"center",gap:5,fontSize:12,color:"#6b7280"}}><span style={{width:10,height:10,borderRadius:2,background:slC2[i%slC2.length],display:"inline-block"}}/>{s.label}</span>;})}<span style={{display:"flex",alignItems:"center",gap:5,fontSize:12,color:"#6b7280"}}><span style={{width:22,height:3,background:lineAcc,display:"inline-block",borderRadius:2}}/>{sl.line.label}</span></div>;}
+    var src=useD[p.type]||SAMPLE[p.type];var ds3=src?src.datasets:[];
+    if(ds3&&ds3.length)return <div style={{display:"flex",flexWrap:"wrap",gap:12,marginTop:8}}>{ds3.map(function(s,i){return <span key={s.label||i} style={{display:"flex",alignItems:"center",gap:5,fontSize:12,color:"#6b7280"}}>{(p.type==="line"||p.type==="area")?<span style={{width:22,height:3,background:i===0?pal[0]:pal[3],display:"inline-block",borderRadius:2}}/>:<span style={{width:10,height:10,borderRadius:2,background:pal[i],display:"inline-block"}}/>}{s.label}</span>;})}</div>;
+    return null;
+  }
+  return(
+    <div>
+      {p.showLegend&&p.legendPos==="top"&&renderLegend()}
+      <div style={{position:"relative",width:"100%",height:320}}><canvas ref={canvasRef}/></div>
+      {p.showLegend&&p.legendPos!=="top"&&renderLegend()}
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════════════
+   AI 分析面板（支持多轮追问）
+══════════════════════════════════════════════ */
+function AnalysisPanel(p){
+  var analysisS=useState(null),loadingS=useState(false),copiedS=useState(false),progressS=useState(0);
+  var analysis=analysisS[0],setAnalysis=analysisS[1];
+  var loading=loadingS[0],setLoading=loadingS[1];
+  var copied=copiedS[0],setCopied=copiedS[1];
+  var progress=progressS[0],setProgress=progressS[1];
+  // 多轮对话历史
+  var historyS=useState([]); // [{role,content}]
+  var history=historyS[0],setHistory=historyS[1];
+  var followInputS=useState(""),showFollowS=useState(false),followLoadingS=useState(false);
+  var followInput=followInputS[0],setFollowInput=followInputS[1];
+  var showFollow=showFollowS[0],setShowFollow=showFollowS[1];
+  var followLoading=followLoadingS[0],setFollowLoading=followLoadingS[1];
+  // 追问结果列表 [{q,a}]
+  var followUpsS=useState([]);
+  var followUps=followUpsS[0],setFollowUps=followUpsS[1];
+  var followBottomRef=useRef(null);
+
+  var t=THEMES[p.theme]||THEMES.goldman;var ac=t.primary;
+
+  useEffect(function(){if(followBottomRef.current)followBottomRef.current.scrollIntoView({behavior:"smooth"});},[followUps]);
+
+  function buildCtxStr(){
+    var ctx=p.context||{};var parts=[];
+    if(ctx.company)parts.push("公司："+ctx.company);
+    if(ctx.industry)parts.push("行业："+ctx.industry);
+    if(ctx.dataDesc)parts.push("数据说明："+ctx.dataDesc);
+    if(ctx.focus)parts.push("分析侧重："+ctx.focus);
+    return parts.length?parts.join("；"):"";
+  }
+
+  function parsePoints(text){
+    var blocks=text.split(/\n\n+/).filter(function(b){return b.trim();});
+    return blocks.map(function(block){var m=block.match(/^[「【]?(.{2,8})[」】：:]\s*([\s\S]+)/);if(m)return{title:m[1].trim(),body:m[2].trim()};return{title:"分析要点",body:block.trim()};});
+  }
+  function typewriterAnimate(points){
+    setAnalysis(points.map(function(pt){return{title:pt.title,body:""};}) );
+    var idx=0,charIdx=0;
+    function tick(){if(idx>=points.length)return;var target=points[idx].body;if(charIdx<target.length){charIdx++;setAnalysis(function(prev){return prev.map(function(item,i){if(i<idx)return item;if(i===idx)return{title:item.title,body:target.slice(0,charIdx)};return{title:points[i].title,body:""};});});setTimeout(tick,16);}else{idx++;charIdx=0;if(idx<points.length)setTimeout(tick,100);}}
+    tick();
+  }
+
+  async function handleGenerate(){
+    var apiKey=localStorage.getItem("ds_api_key")||"";
+    if(!apiKey){alert("请先配置 API Key");return;}
+    setLoading(true);setAnalysis(null);setProgress(0);setFollowUps([]);setShowFollow(false);setHistory([]);
+    var start=Date.now(),dur=4000;
+    var timer=setInterval(function(){setProgress(Math.min(92,Math.round(((Date.now()-start)/dur)*100)));},80);
+    var ctxStr=buildCtxStr();
+    var sysPrompt="你是顶级券商首席行业分析师。"+(ctxStr?"分析背景："+ctxStr+"。":"")+"请严格基于用户提供的数据生成分析观点，禁止捏造数值。语言专业精炼，使用边际改善、基数效应、利润空间承压、量价齐升等行业表达。";
+    var userPrompt="图表类型：【"+p.tplId+"】。请生成3-4条专业分析观点，格式：【小标题(4-6字)】正文(2-3句)。条目间空行，不要编号，不要开场白。"+(p.externalData?"":"注：当前使用示例数据，请基于图表展示的趋势进行分析。");
+    try{
+      var msgs=[{role:"system",content:sysPrompt},{role:"user",content:userPrompt}];
+      var text=await callDeepSeek(msgs,1000);
+      // 保存对话历史（用于追问）
+      setHistory([{role:"system",content:sysPrompt},{role:"user",content:userPrompt},{role:"assistant",content:text}]);
+      var points=parsePoints(text);
+      clearInterval(timer);setProgress(100);
+      setTimeout(function(){setLoading(false);typewriterAnimate(points);setShowFollow(true);},300);
+    }catch(err){clearInterval(timer);setLoading(false);setProgress(0);setAnalysis([{title:"调用失败",body:"错误："+err.message}]);}
+  }
+
+  async function handleFollowUp(){
+    var q=followInput.trim();if(!q||followLoading||history.length===0)return;
+    setFollowLoading(true);setFollowInput("");
+    var newHistory=history.concat([{role:"user",content:q}]);
+    try{
+      var text=await callDeepSeek(newHistory,600);
+      setFollowUps(function(prev){return prev.concat([{q:q,a:text}]);});
+      setHistory(newHistory.concat([{role:"assistant",content:text}]));
+    }catch(err){setFollowUps(function(prev){return prev.concat([{q:q,a:"调用失败："+err.message}]);});}
+    setFollowLoading(false);
+  }
+
+  function handleCopy(){
+    if(!analysis)return;
+    var text=analysis.map(function(pt,i){return (i+1)+". "+pt.title+"\n"+pt.body;}).join("\n\n");
+    if(followUps.length)text+="\n\n---追问---\n"+followUps.map(function(f){return "Q: "+f.q+"\nA: "+f.a;}).join("\n\n");
+    navigator.clipboard&&navigator.clipboard.writeText(text).then(function(){setCopied(true);setTimeout(function(){setCopied(false);},2000);});
+  }
+
+  return(
+    <div style={{background:"#fff",borderRadius:12,border:"1px solid #e5e7eb",padding:"18px 20px",marginTop:14}}>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:14}}>
+        <div style={{display:"flex",alignItems:"center",gap:8}}>
+          <div style={{width:3,height:18,borderRadius:2,background:ac}}/>
+          <span style={{fontSize:14,fontWeight:700,color:"#1a1a2e"}}>智能分析观点</span>
+          <span style={{fontSize:10,background:ac,color:"#fff",padding:"2px 7px",borderRadius:20,fontWeight:600}}>AI</span>
+          {(p.context&&(p.context.company||p.context.industry))&&<span style={{fontSize:10,background:"#f0fdf4",color:"#16a34a",padding:"2px 8px",borderRadius:20,border:"1px solid #bbf7d0"}}>✓ 含背景上下文</span>}
+        </div>
+        <button onClick={handleGenerate} disabled={loading} style={{padding:"7px 16px",borderRadius:8,border:"none",background:loading?"#f3f4f6":ac,color:loading?"#9ca3af":"#fff",fontSize:12,fontWeight:600,cursor:loading?"not-allowed":"pointer",display:"flex",alignItems:"center",gap:7}}>
+          {loading?<span style={{display:"flex",gap:3}}>{[0,1,2].map(function(i){return <span key={i} style={{width:5,height:5,borderRadius:"50%",background:"#9ca3af",display:"inline-block",animation:"pulse 1.2s ease-in-out infinite",animationDelay:(i*0.2)+"s"}}/>;})}</span>:<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 17l-6.2 4.3 2.4-7.4L2 9.4h7.6z"/></svg>}
+          {loading?"分析中":analysis?"重新生成":"生成深度分析"}
+        </button>
+      </div>
+
+      {loading&&(<div style={{marginBottom:14}}><div style={{display:"flex",justifyContent:"space-between",marginBottom:5,fontSize:11,color:"#9ca3af"}}><span>DeepSeek 分析中…</span><span>{progress}%</span></div><div style={{height:4,borderRadius:4,background:"#f3f4f6",overflow:"hidden"}}><div style={{height:"100%",width:progress+"%",borderRadius:4,background:"linear-gradient(90deg,"+ac+","+ac+"99)",transition:"width .1s linear"}}/></div></div>)}
+
+      {!analysis&&!loading&&(<div style={{padding:"24px 0",textAlign:"center"}}><div style={{width:42,height:42,borderRadius:12,background:ac+"10",display:"flex",alignItems:"center",justifyContent:"center",margin:"0 auto 10px"}}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke={ac} strokeWidth="1.8"><path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 17l-6.2 4.3 2.4-7.4L2 9.4h7.6z"/></svg></div><div style={{fontSize:13,color:"#374151",fontWeight:500,marginBottom:4}}>券商级别深度分析</div><div style={{fontSize:12,color:"#9ca3af"}}>{localStorage.getItem("ds_api_key")?"点击生成 · 支持追问":"请先配置 API Key"}</div></div>)}
+
+      {analysis&&!loading&&(
+        <div>
+          <div style={{display:"flex",flexDirection:"column",gap:10,marginBottom:12}}>
+            {analysis.map(function(pt,i){return(<div key={i} className="ai-point" style={{background:i===0?ac+"06":"#fafafa",borderRadius:10,padding:"12px 14px",borderLeft:"3px solid "+(i===0?ac:ac+"40")}}><div style={{fontSize:12,fontWeight:700,color:ac,marginBottom:4}}>{pt.title}</div><div style={{fontSize:13,color:"#374151",lineHeight:1.8}}>{pt.body}</div></div>);})}</div>
+
+          {/* 追问区域 */}
+          {showFollow&&(
+            <div style={{borderTop:"1px solid #f0f0f0",paddingTop:12,marginBottom:10}}>
+              <div style={{fontSize:12,fontWeight:600,color:"#374151",marginBottom:8,display:"flex",alignItems:"center",gap:6}}>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={ac} strokeWidth="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                继续追问
+                <span style={{fontSize:11,color:"#9ca3af",fontWeight:400}}>（可继续与AI对话，深入分析）</span>
+              </div>
+              {/* 历史追问记录 */}
+              {followUps.length>0&&(<div style={{display:"flex",flexDirection:"column",gap:8,marginBottom:10,maxHeight:240,overflowY:"auto"}}>
+                {followUps.map(function(f,i){return(
+                  <div key={i}>
+                    <div style={{display:"flex",justifyContent:"flex-end",marginBottom:5}}><div style={{background:ac,color:"#fff",borderRadius:"10px 10px 2px 10px",padding:"7px 12px",fontSize:12,maxWidth:"80%",lineHeight:1.6}}>{f.q}</div></div>
+                    <div style={{display:"flex",alignItems:"flex-start",gap:6}}><div style={{width:22,height:22,borderRadius:5,background:ac+"10",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,marginTop:2}}><svg width="11" height="11" viewBox="0 0 24 24" fill={ac}><path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 17l-6.2 4.3 2.4-7.4L2 9.4h7.6z"/></svg></div><div style={{background:"#f0f4f8",borderRadius:"10px 10px 10px 2px",padding:"8px 12px",fontSize:12,color:"#1a1a2e",lineHeight:1.7,flex:1,whiteSpace:"pre-wrap"}}>{f.a}</div></div>
+                  </div>
+                );})}
+                <div ref={followBottomRef}/>
+              </div>)}
+              {/* 追问输入框 */}
+              <div style={{display:"flex",gap:7}}>
+                <input value={followInput} onChange={function(e){setFollowInput(e.target.value);}} onKeyDown={function(e){if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();handleFollowUp();}}} disabled={followLoading} placeholder="如：这个增长趋势与行业相比如何？主要驱动因素是什么？" style={{flex:1,padding:"7px 10px",border:"1px solid #e5e7eb",borderRadius:7,fontSize:12,outline:"none",color:"#374151",background:followLoading?"#f9fafb":"#fff"}}/>
+                <button onClick={handleFollowUp} disabled={!followInput.trim()||followLoading} style={{padding:"7px 14px",borderRadius:7,border:"none",background:(!followInput.trim()||followLoading)?"#f3f4f6":ac,color:(!followInput.trim()||followLoading)?"#9ca3af":"#fff",fontSize:12,fontWeight:600,cursor:(!followInput.trim()||followLoading)?"not-allowed":"pointer",whiteSpace:"nowrap",display:"flex",alignItems:"center",gap:5}}>
+                  {followLoading?<span style={{display:"flex",gap:3}}>{[0,1,2].map(function(i){return <span key={i} style={{width:4,height:4,borderRadius:"50%",background:"#9ca3af",display:"inline-block",animation:"pulse 1s ease-in-out infinite",animationDelay:(i*0.2)+"s"}}/>;})}</span>:"发送"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div style={{borderTop:"1px solid #f0f0f0",paddingTop:10,display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+            <span style={{fontSize:11,color:"#c0c0c0"}}>DeepSeek AI 生成 · 仅供参考</span>
+            <button onClick={handleCopy} style={{padding:"5px 12px",borderRadius:7,border:"1px solid "+(copied?ac:"#e5e7eb"),background:copied?ac+"10":"#fff",color:copied?ac:"#6b7280",fontSize:12,fontWeight:500,cursor:"pointer",display:"flex",alignItems:"center",gap:5}}>
+              {copied?"✓ 已复制":"复制到报告"}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════════════
+   数据配置向导
+══════════════════════════════════════════════ */
+function DataConfigWizard(p){
+  var selRowsS=useState([]),selColsS=useState([]);var selRows=selRowsS[0],setSelRows=selRowsS[1];var selCols=selColsS[0],setSelCols=selColsS[1];
+  var orientS=useState("rowAsX"),stepS=useState(1),previewS=useState(null);var orient=orientS[0],setOrient=orientS[1];var step=stepS[0],setStep=stepS[1];var preview=previewS[0],setPreview=previewS[1];
+  var srcUnitS=useState("元"),dstUnitS=useState("元");var srcUnit=srcUnitS[0],setSrcUnit=srcUnitS[1];var dstUnit=dstUnitS[0],setDstUnit=dstUnitS[1];
+  var PRI="#1a3a5c";
+  function toggleRow(r){setSelRows(function(prev){return prev.includes(r)?prev.filter(function(x){return x!==r;}):[].concat(prev,[r]).sort(function(a,b){return a-b;});});}
+  function toggleCol(c){setSelCols(function(prev){return prev.includes(c)?prev.filter(function(x){return x!==c;}):[].concat(prev,[c]).sort(function(a,b){return a-b;});});}
+  function autoDetect(rows,cols){var fcn=rows.slice(1).filter(function(r){return isNaN(parseFloat(p.rawData[r]&&p.rawData[r][cols[0]]));}).length;var frn=cols.slice(1).filter(function(c){return isNaN(parseFloat(p.rawData[rows[0]]&&p.rawData[rows[0]][c]));}).length;return fcn>=frn?"rowAsX":"colAsX";}
+  function goStep2(){setOrient(autoDetect(selRows,selCols));setStep(2);}
+  function goStep3(){setStep(3);}
+  function buildPreview(){var ratio=UNIT_FACTORS[srcUnit]/UNIT_FACTORS[dstUnit];var labels=[],datasets=[];if(orient==="rowAsX"){labels=selCols.slice(1).map(function(c){return String((p.rawData[selRows[0]]&&p.rawData[selRows[0]][c])||"");});datasets=selRows.slice(1).map(function(r){return{label:String((p.rawData[r]&&p.rawData[r][selCols[0]])||("行"+(r+1))),data:selCols.slice(1).map(function(c){var v=parseFloat(p.rawData[r]&&p.rawData[r][c]);return isNaN(v)?0:parseFloat((v*ratio).toFixed(6));})};});}else{labels=selRows.slice(1).map(function(r){return String((p.rawData[r]&&p.rawData[r][selCols[0]])||"");});datasets=selCols.slice(1).map(function(c){return{label:String((p.rawData[selRows[0]]&&p.rawData[selRows[0]][c])||("列"+(c+1))),data:selRows.slice(1).map(function(r){var v=parseFloat(p.rawData[r]&&p.rawData[r][c]);return isNaN(v)?0:parseFloat((v*ratio).toFixed(6));})};});}setPreview({labels:labels,datasets:datasets});}
+  useEffect(function(){if(step===3)buildPreview();},[step,srcUnit,dstUnit,orient]);
+  var stepLabels=["选数据","确认轴","单位"];
+  return(
+    <div style={{background:"#fff",borderRadius:12,border:"1px solid #e5e7eb",padding:"18px 20px",marginTop:10}}>
+      <div style={{display:"flex",alignItems:"center",marginBottom:16,gap:6}}>
+        {stepLabels.map(function(s,i){return <div key={s} style={{display:"flex",alignItems:"center"}}><div style={{display:"flex",alignItems:"center",gap:5,padding:"3px 8px",borderRadius:20,background:step===i+1?PRI+"10":"transparent"}}><div style={{width:20,height:20,borderRadius:10,background:step>i?PRI:"#e5e7eb",color:"#fff",fontSize:11,fontWeight:600,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>{step>i+1?"✓":i+1}</div><span style={{fontSize:12,fontWeight:step===i+1?600:400,color:step===i+1?PRI:"#6b7280",whiteSpace:"nowrap"}}>{s}</span></div>{i<2&&<div style={{width:16,height:1,background:"#e5e7eb",flexShrink:0}}/>}</div>;})}
+      </div>
+      {step===1&&(<div>
+        <div style={{fontSize:12,color:"#6b7280",marginBottom:10}}>点击<b>列标题</b>选列，点击<b>行号</b>选行（至少各选2个）</div>
+        <div style={{overflowX:"auto",maxHeight:200,overflowY:"auto",border:"1px solid #e5e7eb",borderRadius:8,marginBottom:10}}>
+          <table style={{borderCollapse:"collapse",fontSize:11,minWidth:"100%"}}>
+            <thead><tr><th style={{padding:"5px 8px",background:"#f3f4f6",borderBottom:"1px solid #e5e7eb",borderRight:"1px solid #e5e7eb",color:"#9ca3af"}}>行/列</th>{p.rawData[0]&&p.rawData[0].map(function(_,c){return <th key={c} onClick={function(){toggleCol(c);}} style={{padding:"5px 10px",background:selCols.includes(c)?"#dbeafe":"#f9fafb",borderBottom:"1px solid #e5e7eb",borderRight:"0.5px solid #f0f0f0",cursor:"pointer",color:selCols.includes(c)?"#1d4ed8":"#6b7280",fontWeight:selCols.includes(c)?600:400,userSelect:"none",whiteSpace:"nowrap"}}>{String((p.rawData[0][c])||("列"+(c+1))).slice(0,8)}</th>;})}</tr></thead>
+            <tbody>{p.rawData.map(function(row,r){return <tr key={r}><td onClick={function(){toggleRow(r);}} style={{padding:"4px 8px",background:selRows.includes(r)?"#dbeafe":"#f9fafb",borderBottom:"0.5px solid #f0f0f0",borderRight:"1px solid #e5e7eb",cursor:"pointer",color:selRows.includes(r)?"#1d4ed8":"#6b7280",fontWeight:selRows.includes(r)?600:400,userSelect:"none",fontSize:10}}>{r===0?"标题行":("第"+r+"行")}</td>{row.map(function(cell,c){return <td key={c} style={{padding:"4px 10px",borderBottom:"0.5px solid #f0f0f0",borderRight:"0.5px solid #f0f0f0",color:"#374151",background:(selRows.includes(r)&&selCols.includes(c))?"#eff6ff":"#fff"}}>{String(cell==null?"":cell)}</td>;})}</tr>;})} </tbody>
+          </table>
+        </div>
+        <div style={{fontSize:11,color:"#6b7280",marginBottom:10}}>已选 <b style={{color:PRI}}>{selRows.length}</b> 行 · <b style={{color:PRI}}>{selCols.length}</b> 列</div>
+        <div style={{display:"flex",gap:7}}><Btn onClick={p.onCancel}>取消</Btn><Btn onClick={goStep2} disabled={selRows.length<2||selCols.length<2} style={{background:PRI,color:"#fff",border:"none"}}>下一步 →</Btn></div>
+      </div>)}
+      {step===2&&(function(){
+        var xLabels=orient==="rowAsX"?selCols.slice(1).map(function(c){return String((p.rawData[selRows[0]]&&p.rawData[selRows[0]][c])||"");}):selRows.slice(1).map(function(r){return String((p.rawData[r]&&p.rawData[r][selCols[0]])||"");});
+        var seriesNames=orient==="rowAsX"?selRows.slice(1).map(function(r){return String((p.rawData[r]&&p.rawData[r][selCols[0]])||"");}):selCols.slice(1).map(function(c){return String((p.rawData[selRows[0]]&&p.rawData[selRows[0]][c])||"");});
+        var corner=String((p.rawData[selRows[0]]&&p.rawData[selRows[0]][selCols[0]])||"");
+        return(<div>
+          <div style={{overflowX:"auto",maxHeight:160,overflowY:"auto",border:"1px solid #e5e7eb",borderRadius:8,marginBottom:12}}>
+            <table style={{borderCollapse:"collapse",fontSize:11,minWidth:"100%"}}>
+              <thead><tr><th style={{padding:"5px 8px",background:"#f0fdf4",borderBottom:"1px solid #e5e7eb",borderRight:"1px solid #e5e7eb",color:"#065f46",fontWeight:600,whiteSpace:"nowrap"}}>{corner}</th>{xLabels.map(function(l,i){return <th key={i} style={{padding:"5px 10px",background:"#eff6ff",borderBottom:"1px solid #e5e7eb",borderRight:"0.5px solid #e5e7eb",color:"#1d4ed8",fontWeight:600,whiteSpace:"nowrap"}}>{l}</th>;})}</tr></thead>
+              <tbody>{seriesNames.map(function(name,si){var dv=orient==="rowAsX"?selCols.slice(1).map(function(c){return p.rawData[selRows[si+1]]&&p.rawData[selRows[si+1]][c];}):selRows.slice(1).map(function(r){return p.rawData[r]&&p.rawData[r][selCols[si+1]];});return <tr key={si}><td style={{padding:"4px 8px",background:"#f0fdf4",borderBottom:"0.5px solid #f0f0f0",borderRight:"1px solid #e5e7eb",color:"#065f46",fontWeight:600,whiteSpace:"nowrap"}}>{name}</td>{dv.map(function(v,vi){return <td key={vi} style={{padding:"4px 10px",borderBottom:"0.5px solid #f0f0f0",borderRight:"0.5px solid #f0f0f0",color:"#374151",textAlign:"right"}}>{String(v==null?"":v)}</td>;})}</tr>;})} </tbody>
+            </table>
+          </div>
+          <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:12,padding:"8px 12px",background:"#fafafa",borderRadius:8,border:"1px solid #e5e7eb"}}>
+            <div style={{flex:1,fontSize:12,color:"#374151"}}>{orient==="rowAsX"?<span>X轴=<b>第1行</b> 系列=<b>第1列</b></span>:<span>X轴=<b>第1列</b> 系列=<b>第1行</b></span>}</div>
+            <button onClick={function(){setOrient(function(o){return o==="rowAsX"?"colAsX":"rowAsX";});}} style={{padding:"6px 12px",borderRadius:7,border:"1.5px solid "+PRI,background:"#fff",color:PRI,fontSize:12,fontWeight:600,cursor:"pointer",whiteSpace:"nowrap",flexShrink:0}}>⇅ 互换</button>
+          </div>
+          <div style={{display:"flex",gap:7}}><Btn onClick={function(){setStep(1);}}>← 上一步</Btn><Btn onClick={goStep3} style={{background:PRI,color:"#fff",border:"none"}}>下一步 →</Btn></div>
+        </div>);
+      })()}
+      {step===3&&(<div>
+        <div style={{display:"flex",gap:16,alignItems:"flex-start",marginBottom:12,flexWrap:"wrap"}}>
+          <div><div style={{fontSize:11,color:"#6b7280",marginBottom:5}}>原始数据单位</div><div style={{display:"flex",gap:5,flexWrap:"wrap"}}>{UNIT_LABELS.map(function(u){return <Tag key={u} active={srcUnit===u} color="#1a3a5c" onClick={function(){setSrcUnit(u);}}>{u}</Tag>;})}</div></div>
+          <div style={{fontSize:16,color:"#d1d5db",paddingTop:18}}>→</div>
+          <div><div style={{fontSize:11,color:"#6b7280",marginBottom:5}}>展示单位</div><div style={{display:"flex",gap:5,flexWrap:"wrap"}}>{UNIT_LABELS.map(function(u){return <Tag key={u} active={dstUnit===u} color={PRI} onClick={function(){setDstUnit(u);}}>{u}</Tag>;})}</div></div>
+        </div>
+        {preview&&(<div style={{marginBottom:10}}>
+          <div style={{fontSize:11,color:"#6b7280",marginBottom:5}}>预览（{dstUnit}）</div>
+          <div style={{overflowX:"auto",maxHeight:120,overflowY:"auto",border:"1px solid #e5e7eb",borderRadius:7}}>
+            <table style={{borderCollapse:"collapse",fontSize:11,width:"100%"}}>
+              <thead><tr><th style={{padding:"4px 8px",background:"#f9fafb",borderBottom:"1px solid #e5e7eb",textAlign:"left",color:"#374151"}}>X轴</th>{preview.datasets.map(function(ds){return <th key={ds.label} style={{padding:"4px 8px",background:"#f9fafb",borderBottom:"1px solid #e5e7eb",color:"#374151",textAlign:"right",whiteSpace:"nowrap"}}>{ds.label}</th>;})}</tr></thead>
+              <tbody>{preview.labels.map(function(l,i){return <tr key={l} style={{borderBottom:"0.5px solid #f0f0f0"}}><td style={{padding:"3px 8px",color:"#374151",fontWeight:500}}>{l}</td>{preview.datasets.map(function(ds){return <td key={ds.label} style={{padding:"3px 8px",textAlign:"right",color:"#374151"}}>{ds.data[i]&&ds.data[i].toLocaleString()}</td>;})}</tr>;})} </tbody>
+            </table>
+          </div>
+        </div>)}
+        <div style={{display:"flex",gap:7}}><Btn onClick={function(){setStep(2);}}>← 上一步</Btn><Btn onClick={buildPreview}>刷新</Btn><Btn onClick={function(){p.onApply(preview,dstUnit);}} disabled={!preview} style={{background:PRI,color:"#fff",border:"none"}}>应用到图表 ✓</Btn></div>
+      </div>)}
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════════════
+   导出弹窗
+══════════════════════════════════════════════ */
+function ExportModal(p){
+  return(<div className="modal-overlay" onClick={function(e){if(e.target===e.currentTarget)p.onClose();}}><div style={{background:"#fff",borderRadius:12,padding:"24px 28px",width:320}}><div style={{fontSize:15,fontWeight:700,color:"#1a1a2e",marginBottom:16}}>导出 / 存储</div><div style={{display:"flex",flexDirection:"column",gap:8,marginBottom:14}}><Btn onClick={p.onPng} style={{textAlign:"left",display:"flex",alignItems:"center",gap:10,padding:"10px 14px"}}><span style={{width:28,height:28,borderRadius:6,background:"#eff6ff",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#1d4ed8" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span><div><div style={{fontSize:13,fontWeight:500}}>PNG 图片</div><div style={{fontSize:11,color:"#9ca3af"}}>仅图表</div></div></Btn><Btn onClick={p.onExcel} style={{textAlign:"left",display:"flex",alignItems:"center",gap:10,padding:"10px 14px"}}><span style={{width:28,height:28,borderRadius:6,background:"#f0fdf4",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#16a34a" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span><div><div style={{fontSize:13,fontWeight:500}}>Excel</div><div style={{fontSize:11,color:"#9ca3af"}}>含数据</div></div></Btn></div><div style={{borderTop:"1px solid #f0f0f0",paddingTop:12}}><Btn onClick={p.onSave} style={{width:"100%",textAlign:"left",display:"flex",alignItems:"center",gap:10,padding:"10px 14px"}}><span style={{width:28,height:28,borderRadius:6,background:"#fef9ec",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#d97706" strokeWidth="2"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg></span><div><div style={{fontSize:13,fontWeight:500}}>存为模板</div><div style={{fontSize:11,color:"#9ca3af"}}>保存样式</div></div></Btn></div><button onClick={p.onClose} style={{marginTop:12,width:"100%",padding:"6px 0",background:"none",border:"none",fontSize:13,color:"#9ca3af",cursor:"pointer"}}>取消</button></div></div>);
+}
+
+/* ══════════════════════════════════════════════
+   主 App
+══════════════════════════════════════════════ */
+function App(){
+  var stepS=useState("select"),tplIdS=useState(null),themeS=useState("goldman");
+  var step=stepS[0],setStep=stepS[1];var tplId=tplIdS[0],setTplId=tplIdS[1];var theme=themeS[0],setTheme=themeS[1];
+  var cnFontS=useState(CN_FONTS[0].value),enFontS=useState(EN_FONTS[0].value);
+  var cnFont=cnFontS[0],setCnFont=cnFontS[1];var enFont=enFontS[0],setEnFont=enFontS[1];
+  var xSizeS=useState(11),ySizeS=useState(11),labelSizeS=useState(11);
+  var xSize=xSizeS[0],setXSize=xSizeS[1];var ySize=ySizeS[0],setYSize=ySizeS[1];var labelSize=labelSizeS[0],setLabelSize=labelSizeS[1];
+  var showGridS=useState(true),showLabelsS=useState(true);
+  var showGrid=showGridS[0],setShowGrid=showGridS[1];var showLabels=showLabelsS[0],setShowLabels=showLabelsS[1];
+  var showAxisS=useState(true),showLegendS=useState(true),legendPosS=useState("bottom");
+  var showAxis=showAxisS[0],setShowAxis=showAxisS[1];var showLegend=showLegendS[0],setShowLegend=showLegendS[1];var legendPos=legendPosS[0],setLegendPos=legendPosS[1];
+  var dstUnitS=useState(""),chartSubtypeS=useState("donut");
+  var dstUnit=dstUnitS[0],setDstUnit=dstUnitS[1];var chartSubtype=chartSubtypeS[0],setChartSubtype=chartSubtypeS[1];
+  var showTitleS=useState(true),titlePosS=useState("left"),chartTitleS=useState("");
+  var showTitle=showTitleS[0],setShowTitle=showTitleS[1];var titlePos=titlePosS[0],setTitlePos=titlePosS[1];var chartTitle=chartTitleS[0],setChartTitle=chartTitleS[1];
+  var chartSrcS=useState("资料来源：公司公告，自行整理");var chartSrc=chartSrcS[0],setChartSrc=chartSrcS[1];
+  var chartKeyS=useState(0);var chartKey=chartKeyS[0],setChartKey=chartKeyS[1];
+  var rawDataS=useState(null),showWizardS=useState(false),showUploadS=useState(false);
+  var rawData=rawDataS[0],setRawData=rawDataS[1];var showWizard=showWizardS[0],setShowWizard=showWizardS[1];var showUpload=showUploadS[0],setShowUpload=showUploadS[1];
+  var externalDataS=useState(null),showExportS=useState(false),savedTplsS=useState([]);
+  var externalData=externalDataS[0],setExternalData=externalDataS[1];var showExport=showExportS[0],setShowExport=showExportS[1];var savedTpls=savedTplsS[0],setSavedTpls=savedTplsS[1];
+  var toastS=useState(""),showApiSettingsS=useState(false);var toast=toastS[0],setToast=toastS[1];var showApiSettings=showApiSettingsS[0],setShowApiSettings=showApiSettingsS[1];
+  var recommendedS=useState([]);var recommended=recommendedS[0],setRecommended=recommendedS[1];
+  // 分析背景上下文（全局共享，首页填写后带入编辑页）
+  var contextS=useState({company:"",industry:"",dataDesc:"",focus:""});
+  var context=contextS[0],setContext=contextS[1];
+  var chartAreaRef=useRef(null),fileRef=useRef(null);
+  var t=THEMES[theme]||THEMES.goldman;
+
+  useEffect(function(){setChartTitle(AUTO_TITLES[tplId]||"");},[tplId]);
+  function showToast(msg){setToast(msg);setTimeout(function(){setToast("");},2800);}
+  function handleFile(e){var file=e.target.files&&e.target.files[0];if(!file)return;var ext=file.name.split(".").pop().toLowerCase();if(ext==="xlsx"||ext==="xls"){if(!window.XLSX){showToast("XLSX库加载中");return;}var reader=new FileReader();reader.onload=function(ev){var wb=window.XLSX.read(ev.target.result,{type:"binary"});var ws=wb.Sheets[wb.SheetNames[0]];setRawData(window.XLSX.utils.sheet_to_json(ws,{header:1,defval:""}));setShowWizard(true);setShowUpload(false);};reader.readAsBinaryString(file);}e.target.value="";}
+  function handleWizardApply(preview,unit){var m={bar:{labels:preview.labels,datasets:preview.datasets},line:{labels:preview.labels,datasets:preview.datasets},area:{labels:preview.labels,datasets:preview.datasets},stacked:{labels:preview.labels,datasets:preview.datasets},stackedline:{labels:preview.labels,stacks:preview.datasets,line:preview.datasets[preview.datasets.length-1]||{label:"总量",data:[]}},donut:{labels:preview.labels,data:(preview.datasets[0]&&preview.datasets[0].data)||[]},dual:{labels:preview.labels,volume:(preview.datasets[0]&&preview.datasets[0].data)||[],price:(preview.datasets[1]&&preview.datasets[1].data)||[]},barline:{labels:preview.labels,datasets:preview.datasets},horizontal:{labels:preview.labels,data:(preview.datasets[0]&&preview.datasets[0].data)||[]},radar:{labels:preview.labels,datasets:preview.datasets.map(function(ds){return{label:ds.label,data:ds.data};})},raw:preview};setExternalData(m);setDstUnit(unit);setShowWizard(false);setChartKey(function(k){return k+1;});showToast("数据已应用");}
+  function handlePng(){var canvas=chartAreaRef.current&&chartAreaRef.current.querySelector("canvas");if(!canvas){showToast("未找到图表");return;}var a=document.createElement("a");a.href=canvas.toDataURL("image/png");a.download="chart.png";a.click();showToast("PNG已导出");setShowExport(false);}
+  function handleExcel(){if(!window.XLSX){showToast("XLSX库加载中");return;}var XLSX=window.XLSX,wb=XLSX.utils.book_new();var ws=XLSX.utils.aoa_to_sheet([["图表标题",chartTitle],["配色",t.name],["单位",dstUnit||"默认"]]);XLSX.utils.book_append_sheet(wb,ws,"图表信息");XLSX.writeFile(wb,"chart_with_data.xlsx");showToast("Excel已导出");setShowExport(false);}
+  function handleSaveTpl(){var tpl={id:Date.now(),name:chartTitle||AUTO_TITLES[tplId],type:tplId,theme:theme,cnFont:cnFont,enFont:enFont,xSize:xSize,ySize:ySize,labelSize:labelSize,showGrid:showGrid,showLabels:showLabels,showAxis:showAxis,showLegend:showLegend,legendPos:legendPos,dstUnit:dstUnit,showTitle:showTitle,titlePos:titlePos,chartSubtype:chartSubtype};setSavedTpls(function(prev){return prev.concat([tpl]);});showToast("模板已保存");setShowExport(false);}
+  function loadTpl(tpl){setTplId(tpl.type);setTheme(tpl.theme);setCnFont(tpl.cnFont);setEnFont(tpl.enFont);setXSize(tpl.xSize);setYSize(tpl.ySize);setLabelSize(tpl.labelSize);setShowGrid(tpl.showGrid);setShowLabels(tpl.showLabels);setShowAxis(tpl.showAxis);setShowLegend(tpl.showLegend);setLegendPos(tpl.legendPos);setDstUnit(tpl.dstUnit||"");setShowTitle(tpl.showTitle!==false);setTitlePos(tpl.titlePos||"left");setChartSubtype(tpl.chartSubtype||"donut");setStep("edit");setChartKey(function(k){return k+1;});showToast("已加载："+tpl.name);}
+
+  var titleAligns={left:"flex-start",center:"center",right:"flex-end"};
+  var hasKey=!!localStorage.getItem("ds_api_key");
+  var groups=["基础","组合","比较"];
+
+  /* ── 首页 ── */
+  if(step==="select")return(
+    <div style={{fontFamily:"Arial,sans-serif",padding:"24px 22px",maxWidth:980,margin:"0 auto"}}>
+      {toast&&<div style={{position:"fixed",top:20,left:"50%",transform:"translateX(-50%)",background:"#1a1a2e",color:"#fff",padding:"8px 20px",borderRadius:20,fontSize:13,zIndex:9999}}>{toast}</div>}
+      {showApiSettings&&<ApiSettingsModal onClose={function(){setShowApiSettings(false);}}/>}
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:18}}>
+        <div>
+          <div style={{fontSize:11,fontWeight:600,color:"#9ca3af",letterSpacing:"0.1em",textTransform:"uppercase",marginBottom:3}}>券商研报图表工作室</div>
+          <div style={{fontSize:21,fontWeight:700,color:"#1a1a2e"}}>选择图表模板</div>
+        </div>
+        <button onClick={function(){setShowApiSettings(true);}} style={{padding:"7px 14px",borderRadius:8,border:"1px solid "+(hasKey?"#16a34a":"#e5e7eb"),background:hasKey?"#f0fdf4":"#fff",color:hasKey?"#16a34a":"#374151",fontSize:12,fontWeight:600,cursor:"pointer",display:"flex",alignItems:"center",gap:5}}>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          {hasKey?"✓ API 已配置":"API 设置"}
+        </button>
+      </div>
+
+      {/* 背景上下文 */}
+      <ContextCard context={context} onChange={setContext}/>
+
+      {/* 模板分组 */}
+      {groups.map(function(grp){
+        var tpls=TEMPLATES.filter(function(x){return x.group===grp;});
+        return(
+          <div key={grp} style={{marginBottom:16}}>
+            <div style={{fontSize:11,fontWeight:700,color:"#6b7280",textTransform:"uppercase",letterSpacing:"0.1em",marginBottom:8,display:"flex",alignItems:"center",gap:6}}>
+              <span>{grp==="基础"?"📊":grp==="组合"?"🔀":"📐"}</span><span>{grp}图表</span>
+            </div>
+            <div style={{display:"flex",flexWrap:"wrap",gap:8}}>
+              {tpls.map(function(tpl){
+                var isRec=recommended.includes(tpl.id);var isSel=tplId===tpl.id;
+                return(<div key={tpl.id} onClick={function(){setTplId(tpl.id);}} style={{flex:"1 1 130px",minWidth:120,maxWidth:175,borderRadius:10,border:"2px solid "+(isSel?"#1a3a5c":isRec?"#f59e0b":"#e5e7eb"),background:isSel?"#1a3a5c0a":isRec?"#fffbeb":"#fff",padding:"12px 11px",cursor:"pointer",position:"relative"}}>
+                  {isRec&&<div style={{position:"absolute",top:5,right:6,fontSize:9,background:"#f59e0b",color:"#fff",padding:"1px 5px",borderRadius:8,fontWeight:700}}>AI推荐</div>}
+                  <div style={{fontSize:12,fontWeight:600,color:"#1a1a2e",marginBottom:2}}>{tpl.title}</div>
+                  <div style={{fontSize:10,color:"#6b7280",marginBottom:6}}>{tpl.subtitle}</div>
+                  <span style={{fontSize:10,background:isSel?"#1a3a5c20":"#f3f4f6",color:isSel?"#1a3a5c":"#6b7280",padding:"2px 6px",borderRadius:20}}>{tpl.tag}</span>
+                </div>);
+              })}
+            </div>
+          </div>
+        );
+      })}
+
+      {savedTpls.length>0&&<div style={{marginBottom:14}}><div style={{fontSize:11,fontWeight:600,color:"#6b7280",marginBottom:8,textTransform:"uppercase",letterSpacing:"0.08em"}}>我的模板</div><div style={{display:"flex",flexWrap:"wrap",gap:7}}>{savedTpls.map(function(tpl){return <div key={tpl.id} onClick={function(){loadTpl(tpl);}} style={{padding:"6px 12px",borderRadius:8,border:"1px solid #fde68a",background:"#fef9ec",cursor:"pointer",fontSize:12,color:"#92400e"}}>★ {tpl.name}</div>;})}</div></div>}
+
+      {/* AI推荐对话框 */}
+      <AiRecommendChat context={context} onRawData={function(raw){setRawData(raw);}} onRecommend={function(ids){setRecommended(ids);if(ids.length>0){var fv=ids.find(function(id){return TEMPLATES.some(function(tt){return tt.id===id;});});if(fv)setTplId(fv);}showToast("AI已推荐模板，已高亮显示");}}/>
+
+      <div style={{borderTop:"1px solid #f0f0f0",paddingTop:16,marginTop:16,display:"flex",justifyContent:"flex-end"}}>
+        <Btn onClick={function(){if(!tplId)return;if(rawData)setShowWizard(true);setStep("edit");}} disabled={!tplId} style={{background:tplId?"#1a3a5c":undefined,color:tplId?"#fff":undefined,border:"none",padding:"10px 28px",fontSize:14}}>进入编辑 →</Btn>
+      </div>
+    </div>
+  );
+
+  /* ── 编辑页 ── */
+  var tplMeta=TEMPLATES.filter(function(x){return x.id===tplId;})[0];
+  return(
+    <div style={{fontFamily:"Arial,sans-serif",background:"#f9fafb",minHeight:"100vh"}}>
+      {toast&&<div style={{position:"fixed",top:20,left:"50%",transform:"translateX(-50%)",background:"#1a1a2e",color:"#fff",padding:"8px 20px",borderRadius:20,fontSize:13,zIndex:9999,pointerEvents:"none"}}>{toast}</div>}
+      {showApiSettings&&<ApiSettingsModal onClose={function(){setShowApiSettings(false);}}/>}
+      {showExport&&<ExportModal onClose={function(){setShowExport(false);}} onPng={handlePng} onExcel={handleExcel} onSave={handleSaveTpl}/>}
+      {/* 顶栏 */}
+      <div style={{background:"#fff",borderBottom:"1px solid #e5e7eb",padding:"9px 18px",display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
+        <button onClick={function(){setStep("select");}} style={{background:"none",border:"none",cursor:"pointer",color:"#6b7280",fontSize:13,display:"flex",alignItems:"center",gap:3}}>← 返回</button>
+        <div style={{width:1,height:16,background:"#e5e7eb"}}/>
+        <span style={{fontSize:13,fontWeight:600,color:"#1a1a2e"}}>{tplMeta&&tplMeta.title}</span>
+        {(context.company||context.industry)&&<span style={{fontSize:11,background:"#f0fdf4",color:"#16a34a",padding:"2px 8px",borderRadius:20}}>✓ {context.company||context.industry}</span>}
+        {dstUnit&&<span style={{fontSize:11,background:"#eff6ff",color:"#1d4ed8",padding:"2px 8px",borderRadius:20}}>{dstUnit}</span>}
+        <div style={{flex:1}}/>
+        <button onClick={function(){setShowApiSettings(true);}} style={{padding:"5px 10px",borderRadius:7,border:"1px solid "+(hasKey?"#16a34a":"#e5e7eb"),background:hasKey?"#f0fdf4":"#fff",color:hasKey?"#16a34a":"#374151",fontSize:11,fontWeight:600,cursor:"pointer"}}>
+          {hasKey?"✓ AI就绪":"配置API"}
+        </button>
+        <Btn onClick={function(){setShowUpload(function(v){return !v;});}} style={{fontSize:12,padding:"5px 12px"}}>上传数据</Btn>
+        <Btn onClick={function(){setShowExport(true);}} style={{fontSize:12,padding:"5px 12px",background:t.primary,color:"#fff",border:"none"}}>导出</Btn>
+      </div>
+      {showUpload&&(<div style={{background:"#fff",borderBottom:"1px solid #e5e7eb",padding:"12px 18px"}}><div style={{fontSize:13,fontWeight:600,color:"#1a1a2e",marginBottom:7}}>上传数据文件</div><div style={{border:"2px dashed #e5e7eb",borderRadius:10,padding:"16px",textAlign:"center",cursor:"pointer",background:"#f9fafb",maxWidth:280}} onClick={function(){fileRef.current&&fileRef.current.click();}}><div style={{fontSize:13,color:"#374151",fontWeight:500}}>点击上传 Excel</div><div style={{fontSize:11,color:"#9ca3af",marginTop:3}}>支持 XLSX / XLS</div><input ref={fileRef} type="file" accept=".xlsx,.xls" style={{display:"none"}} onChange={handleFile}/></div></div>)}
+      {showWizard&&rawData&&(<div style={{padding:"0 18px"}}><div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginTop:14,marginBottom:2}}><div style={{fontSize:13,fontWeight:700,color:"#1a1a2e"}}>数据配置向导</div><button onClick={function(){setShowWizard(false);}} style={{background:"none",border:"none",cursor:"pointer",color:"#9ca3af",fontSize:20,lineHeight:1}}>×</button></div><DataConfigWizard rawData={rawData} onApply={handleWizardApply} onCancel={function(){setShowWizard(false);}}/></div>)}
+
+      <div style={{display:"flex",maxWidth:1280,margin:"0 auto"}}>
+        {/* 图表主区 */}
+        <div style={{flex:1,padding:"18px 18px 18px",minWidth:0}}>
+          <div ref={chartAreaRef} style={{background:"#fff",borderRadius:12,border:"1px solid #e5e7eb",padding:"22px 22px 16px"}}>
+            {showTitle&&(<div style={{display:"flex",justifyContent:titleAligns[titlePos],marginBottom:12}}>
+              <input value={chartTitle} onChange={function(e){setChartTitle(e.target.value);}} placeholder="点击编辑图表标题…" style={{border:"none",outline:"none",fontSize:15,fontWeight:700,color:"#1a1a2e",background:"transparent",fontFamily:cnFont,width:"100%",textAlign:titlePos,cursor:"text",borderBottom:"1.5px dashed #e5e7eb",paddingBottom:3}}/>
+            </div>)}
+            <ChartView key={chartKey} type={tplId} theme={theme} cnFont={cnFont} enFont={enFont} xSize={xSize} ySize={ySize} labelSize={labelSize} showGrid={showGrid} showLabels={showLabels} showAxis={showAxis} showLegend={showLegend} legendPos={legendPos} dstUnit={dstUnit} externalData={externalData} chartSubtype={chartSubtype}/>
+            <div style={{marginTop:8,paddingTop:8,borderTop:"1px solid #f3f4f6"}}><input value={chartSrc} onChange={function(e){setChartSrc(e.target.value);}} style={{width:"100%",border:"none",outline:"none",fontSize:11,color:"#9ca3af",background:"transparent",fontFamily:cnFont}}/></div>
+          </div>
+          <AnalysisPanel tplId={tplId} externalData={externalData} theme={theme} dstUnit={dstUnit} context={context}/>
+        </div>
+
+        {/* 控制面板 */}
+        <div style={{width:248,borderLeft:"1px solid #e5e7eb",background:"#fff",padding:"12px 12px",overflowY:"auto",maxHeight:"calc(100vh - 50px)"}}>
+          <div style={{fontSize:13,fontWeight:700,color:"#1a1a2e",marginBottom:12}}>控制面板</div>
+
+          <Collapsible label="切换图表">
+            {groups.map(function(grp){var tpls=TEMPLATES.filter(function(x){return x.group===grp;});return(<div key={grp} style={{marginBottom:7}}><div style={{fontSize:10,color:"#9ca3af",fontWeight:700,textTransform:"uppercase",marginBottom:4}}>{grp}</div><div style={{display:"flex",flexWrap:"wrap",gap:4}}>{tpls.map(function(tpl){return <div key={tpl.id} onClick={function(){setTplId(tpl.id);setChartKey(function(k){return k+1;});setChartTitle(AUTO_TITLES[tpl.id]||"");}} style={{padding:"3px 7px",borderRadius:5,border:"1.5px solid "+(tplId===tpl.id?t.primary:"#e5e7eb"),background:tplId===tpl.id?t.primary+"10":"#fff",cursor:"pointer",fontSize:11,color:tplId===tpl.id?t.primary:"#374151",fontWeight:tplId===tpl.id?600:400}}>{tpl.title}</div>;})} </div></div>);})}
+          </Collapsible>
+
+          <Collapsible label="配色方案">
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:5}}>
+              {Object.keys(THEMES).map(function(k){var v=THEMES[k];return <div key={k} onClick={function(){setTheme(k);}} style={{padding:"6px 7px",borderRadius:7,cursor:"pointer",fontSize:11,border:"1.5px solid "+(theme===k?v.primary:"#e5e7eb"),background:theme===k?v.primary+"10":"#fff",color:theme===k?v.primary:"#374151",fontWeight:theme===k?600:400}}>
+                {/* 色阶预览条 */}
+                <div style={{display:"flex",gap:2,marginBottom:4}}>{v.palette.slice(0,5).map(function(c,ci){return <div key={ci} style={{height:4,flex:1,borderRadius:2,background:c}}/>;})}</div>
+                {v.name}
+              </div>;})}
+            </div>
+          </Collapsible>
+
+          <Collapsible label="标题" defaultOpen={true}>
+            <Tog label="显示标题" value={showTitle} onChange={setShowTitle} color={t.primary}/>
+            {showTitle&&<div style={{display:"flex",gap:4,marginTop:4,marginBottom:6}}>{[["left","左"],["center","居中"],["right","右"]].map(function(pair){var v=pair[0],l=pair[1];return <button key={v} onClick={function(){setTitlePos(v);}} style={{flex:1,padding:"4px 0",borderRadius:6,border:"1.5px solid "+(titlePos===v?t.primary:"#e5e7eb"),background:titlePos===v?t.primary+"10":"#fff",color:titlePos===v?t.primary:"#374151",fontSize:11,cursor:"pointer"}}>{l}</button>;})}</div>}
+          </Collapsible>
+
+          <Collapsible label="字体">
+            <div style={{fontSize:10,color:"#9ca3af",marginBottom:4}}>中文字体</div>
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:3,marginBottom:7}}>{CN_FONTS.map(function(f){return <div key={f.value} onClick={function(){setCnFont(f.value);}} style={{padding:"4px 5px",borderRadius:5,border:"1.5px solid "+(cnFont===f.value?t.primary:"#e5e7eb"),background:cnFont===f.value?t.primary+"10":"#fff",cursor:"pointer",fontSize:11,color:cnFont===f.value?t.primary:"#374151",fontFamily:f.value,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{f.label}</div>;})}</div>
+            <div style={{fontSize:10,color:"#9ca3af",marginBottom:4}}>英文/数字字体</div>
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:3,marginBottom:7}}>{EN_FONTS.map(function(f){return <div key={f.value} onClick={function(){setEnFont(f.value);}} style={{padding:"4px 5px",borderRadius:5,border:"1.5px solid "+(enFont===f.value?t.primary:"#e5e7eb"),background:enFont===f.value?t.primary+"10":"#fff",cursor:"pointer",fontSize:10,color:enFont===f.value?t.primary:"#374151",fontFamily:f.value,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{f.label}</div>;})}</div>
+            {[["X轴",xSize,setXSize],["Y轴",ySize,setYSize],["标签",labelSize,setLabelSize]].map(function(row){var name=row[0],val=row[1],fn=row[2];return <div key={name} style={{display:"flex",alignItems:"center",gap:6,marginBottom:5}}><span style={{fontSize:11,color:"#374151",width:30,flexShrink:0}}>{name}</span><input type="range" min="9" max="18" step="1" value={val} onChange={function(e){fn(Number(e.target.value));}} style={{flex:1}}/><span style={{fontSize:11,fontWeight:500,color:"#374151",minWidth:24}}>{val}px</span></div>;})}
+          </Collapsible>
+
+          <Collapsible label="图表元素" defaultOpen={true}>
+            {tplId==="donut"&&<><div style={{fontSize:10,color:"#9ca3af",marginBottom:4}}>形状</div><div style={{display:"flex",gap:4,marginBottom:7}}>{[["donut","环形"],["pie","饼图"]].map(function(pair){var v=pair[0],l=pair[1];return <button key={v} onClick={function(){setChartSubtype(v);setChartKey(function(k){return k+1;});}} style={{flex:1,padding:"5px 0",borderRadius:6,border:"1.5px solid "+(chartSubtype===v?t.primary:"#e5e7eb"),background:chartSubtype===v?t.primary+"10":"#fff",color:chartSubtype===v?t.primary:"#374151",fontSize:11,cursor:"pointer"}}>{l}</button>;})}</div></>}
+            <Tog label="网格线" value={showGrid} onChange={function(v){setShowGrid(v);setChartKey(function(k){return k+1;});}} color={t.primary}/>
+            <Tog label="数据标签" value={showLabels} onChange={function(v){setShowLabels(v);setChartKey(function(k){return k+1;});}} color={t.primary}/>
+            <Tog label="坐标轴" value={showAxis} onChange={function(v){setShowAxis(v);setChartKey(function(k){return k+1;});}} color={t.primary}/>
+            <Tog label="图例" value={showLegend} onChange={setShowLegend} color={t.primary}/>
+            {showLegend&&<div style={{display:"flex",gap:5,marginTop:4,marginBottom:4}}>{["top","bottom"].map(function(p2){return <button key={p2} onClick={function(){setLegendPos(p2);}} style={{flex:1,padding:"4px 0",borderRadius:6,border:"1.5px solid "+(legendPos===p2?t.primary:"#e5e7eb"),background:legendPos===p2?t.primary+"10":"#fff",color:legendPos===p2?t.primary:"#374151",fontSize:11,cursor:"pointer"}}>{p2==="top"?"顶部":"底部"}</button>;})}</div>}
+          </Collapsible>
+
+          <Collapsible label="纵轴单位">
+            <div style={{display:"flex",gap:4,flexWrap:"wrap"}}>{["","元","万元","百万元","亿元"].map(function(u){return <Tag key={u} active={dstUnit===u} color={t.primary} onClick={function(){setDstUnit(u);setChartKey(function(k){return k+1;});}}>{u||"默认"}</Tag>;})}</div>
+          </Collapsible>
+
+          {savedTpls.length>0&&<Collapsible label="我的模板"><div style={{display:"flex",flexDirection:"column",gap:4}}>{savedTpls.map(function(tpl){return <div key={tpl.id} onClick={function(){loadTpl(tpl);}} style={{padding:"5px 8px",borderRadius:6,border:"1px solid #fde68a",background:"#fef9ec",cursor:"pointer",fontSize:11,color:"#92400e"}}>★ {tpl.name}</div>;})}</div></Collapsible>}
+
+          <div style={{marginTop:12,padding:"8px 10px",background:"#f9fafb",borderRadius:7,fontSize:10,color:"#9ca3af",lineHeight:1.7}}>标题和数据来源可直接点击编辑。</div>
+          <Btn onClick={function(){setChartKey(function(k){return k+1;});}} style={{width:"100%",marginTop:7,fontSize:11,display:"flex",justifyContent:"center"}}>刷新图表</Btn>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function startApp(){var el=document.getElementById("loading");if(el)el.style.display="none";ReactDOM.createRoot(document.getElementById("root")).render(<App/>);}
+window.__appStart=startApp;
+if(window.__depsReady){startApp();}
+</script>
+</body>
+</html>
